@@ -119,6 +119,7 @@ A fifth paper is in progress and is **not** part of the dissertation build: the 
   - Even pages — left 3 cm, right 4 cm, top 3 cm, bottom 3 cm.
 - **Paragraphs: no indent.** New paragraph starts at left margin, separated from the previous paragraph by **one blank line** (1,5 spasi). *(Word style `Paragraf` carries this; do not indent by hand.)*
 - **No orphaned paragraphs:** never start a new paragraph at the bottom of a page unless ≥ 2 lines fit. Never leave a paragraph's last line alone at the top of the next page.
+- **No heading alone at the foot of a page.** A bab, subbab or anak subbab title must be followed by at least the first line of its text on the same page, and a table caption by the start of its table. This is carried by "keep with next" on the heading styles and on the empty spacer paragraph that follows each heading; `manuscript/tools/keep_headings_together.py` sets it and `manuscript/tools/check_page_endings.py` verifies it against a rendered PDF.
 - **Each Bab starts on a new page.**
 - **Page numbers:** Roman lowercase (`i`, `ii`, …) for front matter; Arabic for body; lampiran continues body numbering. Centered, 1,5 cm from the bottom edge. *(Handled by the template's section setup.)*
 

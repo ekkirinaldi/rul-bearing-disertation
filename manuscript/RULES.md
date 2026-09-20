@@ -152,6 +152,23 @@ make insert         # terapkan sisipan, menghasilkan versi naskah berikutnya
 make lint           # lint prosa + cek artefak docx pada naskah V16
 ```
 
+**Judul tidak boleh berdiri sendiri di dasar halaman.** Judul bab, subbab, anak
+subbab, dan judul tabel harus diikuti minimal baris pertama isinya pada halaman
+yang sama. Properti *keep with next* dipasang pada gaya judul sekaligus pada
+paragraf kosong penyela sesudah judul, karena rantai *keep* akan putus pada
+paragraf kosong tersebut:
+
+```bash
+python3 tools/keep_headings_together.py V16-disertasi.docx --dry-run
+python3 tools/keep_headings_together.py V16-disertasi.docx
+
+soffice --headless --convert-to pdf --outdir build V16-disertasi.docx
+python3 tools/check_page_endings.py build/V16-disertasi.pdf V16-disertasi.docx
+```
+
+Jalankan ulang keduanya setiap kali versi baru dibuat dari `make insert`, sebab
+sisipan menggeser pagination.
+
 - `tools/lint_docx.sh` mengekstrak teks via pandoc dan memeriksa: token `@@`
   tersisa, field REF tak ter-resolve, artefak perintah LaTeX, caption tanpa
   rujukan, dan seluruh keluarga aturan prosa di §8. **Perbaiki [FATAL]
