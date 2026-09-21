@@ -24,12 +24,14 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 import numpy as np
 
-from app.engine import StreamSession
 from app.model_registry import feature_names, list_datasets, stream_label
+
+if TYPE_CHECKING:  # torch lives behind app.engine; only recording imports it
+    from app.engine import StreamSession
 
 RUNS_DIR = Path(__file__).resolve().parents[1] / "runs"
 
@@ -80,6 +82,8 @@ def record_run(
     ``progress_cb(t, n_total)`` is invoked once per acquisition so a caller can
     surface a progress bar. Returns the assembled (and saved) run dict.
     """
+    from app.engine import StreamSession  # torch lives here; recording only
+
     session = StreamSession(dataset_key=dataset, bearing_id=bearing)
     feats = feature_names(session.spec)
     if not session.feature_names:
@@ -387,24 +391,42 @@ def save_run(run: dict[str, Any]) -> str:
     return run_id
 
 
+# The index is built by parsing every run file, which is ~139 MB for the
+# shipped library. The page asks for it on each load, so entries are cached
+# and reused until the file's mtime changes.
+_INDEX_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
 def list_runs() -> list[dict[str, Any]]:
     """Lightweight index of saved runs (meta + summary, no frames)."""
     if not RUNS_DIR.is_dir():
         return []
     items: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for path in sorted(RUNS_DIR.glob("*.json"), reverse=True):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        seen.add(path.name)
+        cached = _INDEX_CACHE.get(path.name)
+        if cached is not None and cached[0] == stat.st_mtime:
+            items.append(cached[1])
+            continue
         try:
             data = json.loads(path.read_text())
         except (json.JSONDecodeError, OSError):
             continue
-        items.append(
-            {
-                "run_id": data.get("run_id", path.stem),
-                "meta": data.get("meta", {}),
-                "summary": data.get("summary", {}),
-                "size_bytes": path.stat().st_size,
-            }
-        )
+        entry = {
+            "run_id": data.get("run_id", path.stem),
+            "meta": data.get("meta", {}),
+            "summary": data.get("summary", {}),
+            "size_bytes": stat.st_size,
+        }
+        _INDEX_CACHE[path.name] = (stat.st_mtime, entry)
+        items.append(entry)
+    for name in set(_INDEX_CACHE) - seen:  # forget deleted runs
+        _INDEX_CACHE.pop(name, None)
     return items
 
 

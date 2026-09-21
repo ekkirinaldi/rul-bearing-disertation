@@ -11,11 +11,23 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.dissertation import dissertation_context
-from app.engine import _IG_STREAM_EVERY, StreamSession, load_model
+from app.mode import REPLAY_ONLY
 from app.model_registry import feature_names, list_datasets, stream_label
 from app import replay_store
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+
+
+def _engine():
+    """Import the streaming engine on first use.
+
+    It pulls in torch, Lightning and the whole mxlstm package, none of which
+    the replay path touches, so the import stays out of module scope (see
+    app/mode.py).
+    """
+    from app import engine
+
+    return engine
 
 app = FastAPI(title="RUL Streaming Inference Engine", version="0.1.0")
 
@@ -23,9 +35,17 @@ app = FastAPI(title="RUL Streaming Inference Engine", version="0.1.0")
 @app.on_event("startup")
 async def preload_models() -> None:
     """Warm-load both dissertation models (PHM2012 + XJTU-SY)."""
-    for spec in list_datasets():
+    if REPLAY_ONLY:
+        print("[startup] replay-only mode: serving recorded runs, no model loaded")
+        return
+    try:
+        specs = list_datasets()
+    except Exception as exc:  # noqa: BLE001 — a missing checkpoint must not kill startup
+        print(f"[startup] no dataset specs: {exc}")
+        return
+    for spec in specs:
         try:
-            load_model(spec.key)
+            _engine().load_model(spec.key)
         except Exception as exc:  # noqa: BLE001 — log but allow partial startup
             print(f"[startup] failed to load {spec.key}: {exc}")
 
@@ -33,7 +53,12 @@ async def preload_models() -> None:
 @app.get("/api/datasets")
 def api_datasets() -> dict:
     items = []
-    for spec in list_datasets():
+    try:
+        specs = list_datasets()
+    except Exception as exc:  # noqa: BLE001 — degrade to an empty list, the UI copes
+        print(f"[api] dataset specs unavailable: {exc}")
+        return {"datasets": []}
+    for spec in specs:
         items.append(
             {
                 "key": spec.key,
@@ -45,7 +70,7 @@ def api_datasets() -> dict:
                 "window_length": spec.window_length,
                 "acquisition_interval_s": spec.acquisition_interval_s,
                 "model": spec.model_name,
-                "checkpoint": spec.checkpoint.name,
+                "checkpoint": spec.checkpoint.name if spec.checkpoint else None,
                 "has_gt_rul": spec.has_gt_rul,
                 "transfer_note": spec.transfer_note,
                 "stream_mode": spec.stream_mode,
@@ -139,7 +164,7 @@ async def _stream_loop(
             if (
                 state.get("auto_ig")
                 and not payload.get("warmup")
-                and session.t % _IG_STREAM_EVERY == 0
+                and session.t % _engine()._IG_STREAM_EVERY == 0
             ):
                 prev = state.get("ig_task")
                 if prev is None or prev.done():
@@ -154,6 +179,15 @@ async def _stream_loop(
 
 @app.websocket("/ws/stream")
 async def ws_stream(ws: WebSocket) -> None:
+    if REPLAY_ONLY:
+        await ws.accept()
+        await ws.send_json({
+            "type": "error",
+            "error": "live streaming is disabled on this deployment; "
+                     "pick a recorded run from the Run Library instead",
+        })
+        await ws.close()
+        return
     await ws.accept()
     session: StreamSession | None = None
     state: dict = {
@@ -194,7 +228,7 @@ async def ws_stream(ws: WebSocket) -> None:
                 dataset = str(msg.get("dataset", "phm2012"))
                 bearing = str(msg.get("bearing", "1_3"))
                 state["speed_ms"] = max(10, int(msg.get("speed_ms", state["speed_ms"])))
-                session = StreamSession(dataset_key=dataset, bearing_id=bearing)
+                session = _engine().StreamSession(dataset_key=dataset, bearing_id=bearing)
                 state["streaming"] = True
                 state["paused"] = False
                 await ws.send_json(
@@ -238,7 +272,7 @@ async def ws_stream(ws: WebSocket) -> None:
                 if session is None:
                     dataset = str(msg.get("dataset", "phm2012"))
                     bearing = str(msg.get("bearing", "1_3"))
-                    session = StreamSession(dataset_key=dataset, bearing_id=bearing)
+                    session = _engine().StreamSession(dataset_key=dataset, bearing_id=bearing)
                 state["streaming"] = False
                 state["paused"] = False
                 payload = session.step()

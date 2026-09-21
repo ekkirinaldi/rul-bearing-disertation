@@ -1,0 +1,9 @@
+# Only app/ and web/ belong in the image; runs/ and meta/ are mounted.
+runs/
+meta/
+deploy/
+scripts/
+.test-venv/
+**/__pycache__/
+*.pyc
+README.md

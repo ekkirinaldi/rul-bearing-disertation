@@ -3,3 +3,6 @@ runs/
 
 # Local test environment for scripts/browser_test.py
 .test-venv/
+
+# Metadata bundle assembled by deploy/collect_meta.sh
+meta/

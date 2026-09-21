@@ -1,0 +1,28 @@
+# Public replay demo. Started on the server as:
+#   docker compose -p rul-demo up -d --build
+#
+# The published port stays on the loopback interface; nginx terminates TLS and
+# proxies to it. Everything this project owns carries the rul-demo name, so
+# `docker compose -p rul-demo down --rmi local -v` removes all of it.
+services:
+  web:
+    build: .
+    container_name: rul-demo
+    restart: unless-stopped
+    environment:
+      RUL_REPLAY_ONLY: "1"
+    ports:
+      - "127.0.0.1:18500:8800"
+    volumes:
+      # The recorded runs: the demo itself. Read-only, nothing writes here.
+      - ./runs:/app/runs:ro
+      # 312 KB of run metadata (config.yaml, hi_scaler.json, summary.json) and
+      # the BPFx results, which feed the accuracy and BPFx panels. The paths
+      # mirror what model_registry and dissertation expect two levels up from
+      # app/, with no model weights among them.
+      - ./meta/Mamba-xLSTM:/Mamba-xLSTM:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

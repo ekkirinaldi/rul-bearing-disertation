@@ -7,6 +7,7 @@ from pathlib import Path
 
 from omegaconf import OmegaConf
 
+from app.mode import REPLAY_ONLY
 from app.skf_loader import SKF_STREAMS, list_skf_streams
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +40,7 @@ class DatasetSpec:
     test_bearings: list[str]
     acquisition_interval_s: float
     fs: int
-    checkpoint: Path
+    checkpoint: Path | None
     hi_scaler_path: Path
     model_name: str
     inference_model_key: str
@@ -48,8 +49,12 @@ class DatasetSpec:
     transfer_note: str | None = None
 
 
-def resolve_checkpoint(run_dir: Path) -> Path:
-    """Resolve best checkpoint; summary.json may contain a VPS absolute path."""
+def resolve_checkpoint(run_dir: Path) -> Path | None:
+    """Resolve best checkpoint; summary.json may contain a VPS absolute path.
+
+    Returns None in replay-only mode, where no weights are shipped and the
+    dataset description is built from config.yaml alone.
+    """
     ckpt_dir = run_dir / "checkpoints"
     summ_path = run_dir / "summary.json"
     if summ_path.exists():
@@ -64,6 +69,8 @@ def resolve_checkpoint(run_dir: Path) -> Path:
             pass
     cks = sorted(ckpt_dir.glob("*.ckpt"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not cks:
+        if REPLAY_ONLY:
+            return None
         raise FileNotFoundError(f"No checkpoints under {ckpt_dir}")
     numbered = [c for c in cks if c.stem != "last"]
     if numbered:
