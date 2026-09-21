@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How Explainability Works — Tracing a Prediction Back to Its Features</title>
+<style>
+  /* ============ ITB TOKENS ============ */
+  :root{
+    --navy:#16284B;
+    --navy-soft:#3A4E75;
+    --navy-faint:#C9D0DE;
+    --gold:#B8923B;
+    --gold-bright:#D4AC4F;
+    --ivory:#FBFAF6;
+    --paper:#FFFFFF;
+    --neg:#8A94A6;
+    --serif:Cambria, Georgia, 'Times New Roman', serif;
+    --sans:Calibri, 'Segoe UI', system-ui, sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--ivory); color:var(--navy); font-family:var(--sans);
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    padding:28px 16px 40px;
+  }
+  header{max-width:1060px; width:100%; margin-bottom:18px;}
+  .eyebrow{font-size:12px; letter-spacing:.22em; text-transform:uppercase;
+    color:var(--gold); font-weight:700; margin-bottom:6px;}
+  h1{font-family:var(--serif); font-size:clamp(22px,3.2vw,32px);
+    font-weight:700; line-height:1.15;}
+  .subtitle{color:var(--navy-soft); font-size:15px; margin-top:6px; max-width:74ch;}
+
+  .stage{
+    max-width:1060px; width:100%; background:var(--paper);
+    border:1px solid var(--navy-faint); border-radius:10px;
+    padding:18px 18px 14px; box-shadow:0 2px 14px rgba(22,40,75,.06);
+  }
+  .controls{
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+    padding-bottom:14px; border-bottom:1px solid var(--navy-faint);
+  }
+  .ctl-label{font-size:12px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--navy-soft); font-weight:700; margin-right:2px;}
+  .preset-btn{
+    font-family:var(--sans); font-size:13.5px; font-weight:600;
+    color:var(--navy); background:var(--ivory);
+    border:1.5px solid var(--navy-faint); border-radius:20px;
+    padding:7px 14px; cursor:pointer; transition:all .18s;
+  }
+  .preset-btn:hover{border-color:var(--gold);}
+  .preset-btn.active{background:var(--navy); color:#fff; border-color:var(--navy);}
+  .spacer{flex:1;}
+  .play-btn{
+    font-family:var(--sans); font-size:14px; font-weight:700;
+    background:var(--gold); color:#fff; border:none; border-radius:20px;
+    padding:8px 20px; cursor:pointer; transition:background .18s;
+  }
+  .play-btn:hover{background:var(--gold-bright);}
+  select{font-family:var(--sans); font-size:13px; color:var(--navy);
+    border:1.5px solid var(--navy-faint); border-radius:6px;
+    padding:6px 8px; background:#fff;}
+  .loop-wrap{display:flex; align-items:center; gap:6px; font-size:13px; color:var(--navy-soft);}
+  .loop-wrap input{accent-color:var(--gold); width:15px; height:15px;}
+
+  .phase-bar{display:flex; align-items:baseline; gap:12px;
+    padding:12px 4px 2px; min-height:64px;}
+  .phase-num{font-family:var(--serif); font-size:26px; font-weight:700;
+    color:var(--gold); min-width:34px; text-align:center;}
+  .phase-text{font-size:14.5px; color:var(--navy); line-height:1.45; max-width:90ch;}
+  .phase-text .math{font-family:var(--serif); font-style:italic;}
+
+  svg{display:block; width:100%; height:auto;}
+
+  .legend{
+    display:flex; flex-wrap:wrap; gap:18px; align-items:center;
+    padding-top:10px; margin-top:6px; border-top:1px solid var(--navy-faint);
+    font-size:12.5px; color:var(--navy-soft);
+  }
+  .legend .sw{display:inline-block; width:26px; height:0; border-top:3px solid;
+    vertical-align:middle; margin-right:6px; border-radius:2px;}
+  .legend .box{display:inline-block; width:14px; height:9px; border-radius:2px;
+    vertical-align:-1px; margin-right:6px;}
+
+  footer{
+    max-width:1060px; width:100%; margin-top:14px; font-size:12px;
+    color:var(--navy-soft); border-top:1px solid var(--navy-faint);
+    padding-top:8px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">Interactive Visualization · Part 2</div>
+  <h1>How Explainability Works</h1>
+  <div class="subtitle">The network from Part&nbsp;1 makes a diagnosis — but <i>why</i>? Attribution methods (the principle behind SHAP, Integrated Gradients, and layer-wise relevance propagation) trace the prediction backward through the network, redistributing the class score onto the connections and neurons that produced it, until every input feature carries its share of responsibility.</div>
+</header>
+
+<div class="stage">
+  <div class="controls">
+    <span class="ctl-label">Input condition</span>
+    <button class="preset-btn active" data-preset="0">Normal</button>
+    <button class="preset-btn" data-preset="1">Inner Race Fault</button>
+    <button class="preset-btn" data-preset="2">Outer Race Fault</button>
+    <button class="preset-btn" data-preset="3">Ball Fault</button>
+    <span class="spacer"></span>
+    <label class="loop-wrap"><input type="checkbox" id="loopChk"> Auto-replay</label>
+    <select id="speedSel">
+      <option value="1.6">Slow</option>
+      <option value="1" selected>Normal</option>
+      <option value="0.55">Fast</option>
+    </select>
+    <button class="play-btn" id="playBtn">▶ Explain</button>
+  </div>
+
+  <div class="phase-bar">
+    <div class="phase-num" id="phaseNum">–</div>
+    <div class="phase-text" id="phaseText">Choose an input condition, then press <b>Explain</b>. The network will first make its prediction, then the explanation will flow <b>backward</b> — from the diagnosis to the features that caused it.</div>
+  </div>
+
+  <svg id="net" viewBox="0 0 1024 560" xmlns="http://www.w3.org/2000/svg" aria-label="Explainability diagram"></svg>
+
+  <div class="legend">
+    <span><span class="sw" style="border-color:var(--gold);"></span>Supports the prediction (positive relevance)</span>
+    <span><span class="sw" style="border-color:var(--neg);"></span>Opposes the prediction (negative relevance)</span>
+    <span>Line thickness ∝ relevance magnitude |R|</span>
+    <span><span class="box" style="background:var(--gold);"></span>Attribution bar length ∝ feature's share of the class score</span>
+  </div>
+</div>
+
+<footer>
+  <span>Illustrative schematic — ε-rule relevance propagation on the 4×6×5×4 network from Part 1</span>
+  <span>ITB palette · same principle underlies SHAP DeepExplainer &amp; Integrated Gradients</span>
+</footer>
+
+<script>
+/* =====================================================================
+   IDENTICAL NETWORK TO PART 1 (same seed, same weights, same presets)
+   ===================================================================== */
+const LAYERS = [4, 6, 5, 4];
+const INPUT_LABELS  = ['x₁ · RMS', 'x₂ · Kurtosis', 'x₃ · Crest Factor', 'x₄ · Band Energy'];
+const OUTPUT_LABELS = ['Normal', 'Inner Race', 'Outer Race', 'Ball'];
+const LAYER_TITLES  = ['Input Layer', 'Hidden Layer 1', 'Hidden Layer 2', 'Output Layer'];
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return ((t^t>>>14)>>>0)/4294967296;};}
+const rnd = mulberry32(20260805);
+const noise = s => (rnd()*2-1)*s;
+
+function buildWeights(){
+  const W = [];
+  for(let l=0; l<LAYERS.length-1; l++){
+    const rows = [];
+    for(let j=0; j<LAYERS[l+1]; j++){
+      const row = [];
+      for(let i=0; i<LAYERS[l]; i++){
+        const onPath = (j < 4) && (i === j);
+        row.push(onPath ? 1.5 + noise(0.1) : noise(0.28));
+      }
+      rows.push(row);
+    }
+    W.push(rows);
+  }
+  return W;
+}
+const net = { weights: buildWeights() };
+
+const PRESETS = [
+  [1.00, 0.15, 0.20, 0.12],
+  [0.15, 1.00, 0.18, 0.20],
+  [0.20, 0.15, 1.00, 0.15],
+  [0.12, 0.22, 0.15, 1.00],
+];
+
+const tanh = x => Math.tanh(x);
+function softmax(z){
+  const m = Math.max(...z);
+  const e = z.map(v => Math.exp((v-m)*2.2));
+  const s = e.reduce((a,b)=>a+b,0);
+  return e.map(v=>v/s);
+}
+function forward(x){
+  const acts = [x.slice()];
+  let a = x;
+  for(let l=0; l<net.weights.length; l++){
+    const z = net.weights[l].map(row => row.reduce((s,w,i)=>s+w*a[i],0));
+    a = (l === net.weights.length-1) ? z : z.map(tanh);
+    acts.push(a.slice());
+  }
+  return { activations: acts, probs: softmax(acts[acts.length-1]) };
+}
+
+/* =====================================================================
+   ATTRIBUTION: epsilon-rule relevance propagation
+   ---------------------------------------------------------------------
+   Seed the class score at the predicted output neuron, then push it
+   backward layer by layer, splitting each neuron's relevance across its
+   incoming connections in proportion to their contribution a_i * w_ij.
+   Result:
+   - R[l][i]      : relevance of neuron i in layer l
+   - edgeR[l][i][j]: relevance flowing along the connection i -> j
+   Conservation (approximate): sum(R[0]) ≈ class score.
+   ===================================================================== */
+function attribute(res, target){
+  const A = res.activations;
+  const R = A.map(layer => layer.map(()=>0));
+  R[3][target] = A[3][target];                       /* class logit */
+  const edgeR = [];
+  for(let l=2; l>=0; l--){
+    edgeR[l] = A[l].map(()=>[]);
+    for(let j=0; j<LAYERS[l+1]; j++){
+      let denom = 0;
+      for(let i=0; i<LAYERS[l]; i++) denom += A[l][i]*net.weights[l][j][i];
+      denom += 0.1*Math.sign(denom || 1);            /* epsilon stabilizer */
+      for(let i=0; i<LAYERS[l]; i++){
+        const r = (A[l][i]*net.weights[l][j][i]/denom) * R[l+1][j];
+        edgeR[l][i][j] = r;
+        R[l][i] += r;
+      }
+    }
+  }
+  return { R, edgeR };
+}
+
+/* ================= SVG LAYOUT ================= */
+const svgNS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('net');
+const LAYER_X = [268, 492, 700, 892];   /* shifted right: attribution bars live on the left */
+const NODE_R  = 22;
+const TOP = 96, BOTTOM = 470;
+const BAR_ZERO = 150;                   /* zero line for attribution bars */
+const BAR_MAX  = 92;                    /* max half-width */
+
+function nodeY(l, i){
+  const n = LAYERS[l];
+  return TOP + (BOTTOM-TOP) * i/(n-1);
+}
+function el(tag, attrs, parent){
+  const e = document.createElementNS(svgNS, tag);
+  for(const k in attrs) e.setAttribute(k, attrs[k]);
+  (parent||svg).appendChild(e);
+  return e;
+}
+
+const edgeGroup  = el('g', {});
+const pulseGroup = el('g', {});
+const nodeGroup  = el('g', {});
+const labelGroup = el('g', {});
+const attrGroup  = el('g', {});   /* attribution bars */
+const verdictGroup = el('g', {});
+
+const edges = [];
+const nodes = [];
+const CSS = getComputedStyle(document.documentElement);
+const C = n => CSS.getPropertyValue(n).trim();
+
+/* --- edges --- */
+for(let l=0; l<LAYERS.length-1; l++){
+  for(let i=0; i<LAYERS[l]; i++){
+    for(let j=0; j<LAYERS[l+1]; j++){
+      const x1=LAYER_X[l]+NODE_R, y1=nodeY(l,i);
+      const x2=LAYER_X[l+1]-NODE_R, y2=nodeY(l+1,j);
+      const w = net.weights[l][j][i];
+      const line = el('line', {
+        x1,y1,x2,y2,
+        stroke: w>=0 ? C('--gold') : C('--neg'),
+        'stroke-width': 1 + Math.min(Math.abs(w),1.8)*2.0,
+        'stroke-linecap':'round', opacity:0.14
+      }, edgeGroup);
+      const title = el('title',{},line);
+      title.textContent = `w = ${w.toFixed(2)}`;
+      edges.push({l,i,j,line,title,x1,y1,x2,y2,w});
+    }
+  }
+}
+
+/* --- nodes + labels --- */
+for(let l=0; l<LAYERS.length; l++){
+  nodes.push([]);
+  el('text', {x:LAYER_X[l], y:56, 'text-anchor':'middle',
+    'font-family':CSS.getPropertyValue('--sans'), 'font-size':13,
+    'font-weight':700, fill:C('--navy-soft'), 'letter-spacing':'.06em'
+  }, labelGroup).textContent = LAYER_TITLES[l];
+
+  for(let i=0; i<LAYERS[l]; i++){
+    const cx=LAYER_X[l], cy=nodeY(l,i);
+    const circle = el('circle', {cx, cy, r:NODE_R, fill:'#fff',
+      stroke:C('--navy'), 'stroke-width':2}, nodeGroup);
+    const valText = el('text', {x:cx, y:cy+4, 'text-anchor':'middle',
+      'font-family':CSS.getPropertyValue('--serif'), 'font-size':12.5,
+      fill:C('--navy'), opacity:0}, nodeGroup);
+    nodes[l].push({circle, valText});
+
+    if(l === LAYERS.length-1){
+      el('text', {x:cx+NODE_R+10, y:cy+4, 'text-anchor':'start',
+        'font-family':CSS.getPropertyValue('--sans'), 'font-size':13.5,
+        'font-weight':600, fill:C('--navy')}, labelGroup).textContent = OUTPUT_LABELS[i];
+    }
+  }
+}
+
+/* --- attribution bar scaffolding (left of the input layer) --- */
+el('line', {x1:BAR_ZERO, y1:TOP-26, x2:BAR_ZERO, y2:BOTTOM+22,
+  stroke:C('--navy-faint'), 'stroke-width':1.5, 'stroke-dasharray':'3 4'}, attrGroup);
+el('text', {x:BAR_ZERO, y:56, 'text-anchor':'middle',
+  'font-family':CSS.getPropertyValue('--sans'), 'font-size':13,
+  'font-weight':700, fill:C('--navy-soft'), 'letter-spacing':'.06em'
+}, attrGroup).textContent = 'Feature Attribution';
+
+const attrBars = [];
+for(let i=0; i<LAYERS[0]; i++){
+  const cy = nodeY(0,i);
+  el('text', {x:BAR_ZERO, y:cy-18, 'text-anchor':'middle',
+    'font-family':CSS.getPropertyValue('--sans'), 'font-size':12.5,
+    fill:C('--navy')}, attrGroup).textContent = INPUT_LABELS[i];
+  const bar = el('rect', {x:BAR_ZERO, y:cy-7, width:0, height:14, rx:3,
+    fill:C('--gold'), opacity:0}, attrGroup);
+  const val = el('text', {x:BAR_ZERO, y:cy+4,
+    'font-family':CSS.getPropertyValue('--serif'), 'font-size':12,
+    fill:C('--navy-soft'), opacity:0}, attrGroup);
+  attrBars.push({bar, val});
+}
+
+/* --- verdict line at the bottom --- */
+const verdictText = el('text', {x:512, y:548, 'text-anchor':'middle',
+  'font-family':CSS.getPropertyValue('--serif'), 'font-size':15.5,
+  fill:C('--navy'), opacity:0}, verdictGroup);
+
+/* ================= PHASES ================= */
+const PHASES = [
+  {num:'1', text:'<b>Prediction first.</b> The forward pass runs exactly as in Part 1: features flow left to right, and the network outputs its diagnosis. So far, this is a black box — we see <i>what</i> it decided, not <i>why</i>.'},
+  {num:'2', text:'<b>The question: why?</b> The explanation starts at the answer. The predicted class\'s score is taken as a budget of <b>relevance</b> — a quantity that will now be redistributed backward onto everything that produced it.'},
+  {num:'3', text:'<b>Backward: Output → Hidden 2.</b> Each neuron splits its relevance across its incoming connections in proportion to how much each contributed: <span class="math">Rᵢ→ⱼ = (aᵢwᵢⱼ / Σ aw) · Rⱼ</span>. Connections that pushed the score up receive positive (gold) relevance; those that pushed it down receive negative (gray).'},
+  {num:'4', text:'<b>Backward: Hidden 2 → Hidden 1.</b> The redistribution repeats layer by layer. Notice how relevance concentrates along a few strong paths — the network\'s actual "line of reasoning" — while irrelevant connections fade out.'},
+  {num:'5', text:'<b>Backward: Hidden 1 → Input.</b> Relevance arrives at the input features. Each feature now holds its share of responsibility for the diagnosis — and those shares (approximately) sum back to the class score, so nothing is invented or lost.'},
+  {num:'6', text:''} /* filled dynamically with the verdict */
+];
+
+let currentPreset = 0;
+let anim = null;
+
+const phaseNum = document.getElementById('phaseNum');
+const phaseText = document.getElementById('phaseText');
+const playBtn = document.getElementById('playBtn');
+const speedSel = document.getElementById('speedSel');
+const loopChk = document.getElementById('loopChk');
+
+function setPhase(p, html){
+  phaseNum.textContent = PHASES[p].num || String(p+1);
+  phaseText.innerHTML = html !== undefined ? html : PHASES[p].text;
+}
+
+function resetVisual(){
+  edges.forEach(e=>{
+    e.line.setAttribute('opacity',0.14);
+    e.line.setAttribute('stroke', e.w>=0 ? C('--gold') : C('--neg'));
+    e.line.setAttribute('stroke-width', 1 + Math.min(Math.abs(e.w),1.8)*2.0);
+    e.title.textContent = `w = ${e.w.toFixed(2)}`;
+  });
+  nodes.forEach(layer=>layer.forEach(n=>{
+    n.circle.setAttribute('fill','#fff');
+    n.circle.setAttribute('stroke', C('--navy'));
+    n.circle.setAttribute('stroke-width',2);
+    n.circle.setAttribute('opacity',1);
+    n.valText.setAttribute('opacity',0);
+  }));
+  attrBars.forEach(b=>{
+    b.bar.setAttribute('opacity',0); b.bar.setAttribute('width',0);
+    b.val.setAttribute('opacity',0); b.val.textContent='';
+  });
+  verdictText.setAttribute('opacity',0);
+  pulseGroup.innerHTML='';
+  phaseNum.textContent='–';
+  phaseText.innerHTML='Choose an input condition, then press <b>Explain</b>. The network will first make its prediction, then the explanation will flow <b>backward</b> — from the diagnosis to the features that caused it.';
+}
+
+function fillActivation(l,i,val){
+  const n = nodes[l][i];
+  const mag = Math.min(Math.abs(val),1);
+  n.circle.setAttribute('fill', `rgba(184,146,59,${(0.10+0.60*mag).toFixed(2)})`);
+  n.valText.textContent = val.toFixed(2);
+  n.valText.setAttribute('opacity',1);
+  n.valText.setAttribute('fill', mag>0.6 ? '#fff' : C('--navy'));
+}
+
+function fillRelevance(l,i,r,maxR){
+  const n = nodes[l][i];
+  const mag = Math.min(Math.abs(r)/maxR, 1);
+  if(r >= 0){
+    n.circle.setAttribute('fill', `rgba(184,146,59,${(0.08+0.80*mag).toFixed(2)})`);
+  }else{
+    n.circle.setAttribute('fill', `rgba(138,148,166,${(0.10+0.70*mag).toFixed(2)})`);
+  }
+  n.valText.textContent = (r>=0?'+':'')+r.toFixed(2);
+  n.valText.setAttribute('opacity',1);
+  n.valText.setAttribute('fill', mag>0.55 ? '#fff' : C('--navy'));
+}
+
+function easeInOut(t){return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;}
+
+/* ---- condensed forward sweep (all layers, one pass) ---- */
+function forwardSweep(res, dur, done){
+  const t0 = performance.now();
+  const dots = edges.map(e=>{
+    const c = el('circle',{r:3.4, fill: e.w>=0 ? C('--gold') : C('--neg'),
+      cx:e.x1, cy:e.y1, opacity:0}, pulseGroup);
+    return {e,c};
+  });
+  edges.forEach(e=>e.line.setAttribute('opacity',0.3));
+  const nLayers = LAYERS.length-1;
+  function frame(t){
+    const p = Math.min((t-t0)/dur, 1);
+    dots.forEach(({e,c})=>{
+      /* each layer's pulses occupy a slice of the timeline */
+      const lp = Math.min(Math.max(p*nLayers - e.l, 0), 1);
+      const q = easeInOut(lp);
+      c.setAttribute('cx', e.x1 + (e.x2-e.x1)*q);
+      c.setAttribute('cy', e.y1 + (e.y2-e.y1)*q);
+      c.setAttribute('opacity', lp>0 && lp<1 ? 0.85 : 0);
+    });
+    /* fill layers as their pulses arrive */
+    for(let l=1; l<=nLayers; l++){
+      if(p*nLayers >= l && !frame['done'+l]){
+        frame['done'+l] = true;
+        const vals = (l===nLayers) ? res.probs : res.activations[l];
+        vals.forEach((v,i)=>fillActivation(l,i,v));
+      }
+    }
+    if(p<1){ anim = requestAnimationFrame(frame); }
+    else{ dots.forEach(({c})=>c.remove()); done(); }
+  }
+  PRESETS[currentPreset].forEach((v,i)=>fillActivation(0,i,v));
+  anim = requestAnimationFrame(frame);
+}
+
+/* ---- backward relevance flow for one layer transition ---- */
+function backwardSweep(l, attr, maxEdgeR, dur, done){
+  const layerEdges = edges.filter(e=>e.l===l);
+  /* restyle edges by relevance */
+  layerEdges.forEach(e=>{
+    const r = attr.edgeR[l][e.i][e.j];
+    const mag = Math.min(Math.abs(r)/maxEdgeR, 1);
+    e.line.setAttribute('stroke', r>=0 ? C('--gold') : C('--neg'));
+    e.line.setAttribute('stroke-width', (0.6 + mag*6.5).toFixed(2));
+    e.line.setAttribute('opacity', (0.08 + mag*0.85).toFixed(2));
+    e.title.textContent = `R = ${r>=0?'+':''}${r.toFixed(3)}`;
+  });
+  /* pulses travel right -> left, sized by relevance */
+  const dots = layerEdges
+    .filter(e=>Math.abs(attr.edgeR[l][e.i][e.j])/maxEdgeR > 0.04)
+    .map(e=>{
+      const r = attr.edgeR[l][e.i][e.j];
+      const mag = Math.min(Math.abs(r)/maxEdgeR, 1);
+      const c = el('circle',{r:(2+mag*4.5).toFixed(1),
+        fill: r>=0 ? C('--gold') : C('--neg'),
+        cx:e.x2, cy:e.y2, opacity:0.9}, pulseGroup);
+      return {e,c};
+    });
+  const t0 = performance.now();
+  function frame(t){
+    const p = Math.min((t-t0)/dur,1), q = easeInOut(p);
+    dots.forEach(({e,c})=>{
+      c.setAttribute('cx', e.x2 + (e.x1-e.x2)*q);
+      c.setAttribute('cy', e.y2 + (e.y1-e.y2)*q);
+    });
+    if(p<1){ anim = requestAnimationFrame(frame); }
+    else{ dots.forEach(({c})=>c.remove()); done(); }
+  }
+  anim = requestAnimationFrame(frame);
+}
+
+function animateAttrBars(attr, dur, done){
+  const R0 = attr.R[0];
+  const maxA = Math.max(...R0.map(Math.abs));
+  const t0 = performance.now();
+  attrBars.forEach(b=>{b.bar.setAttribute('opacity',1); b.val.setAttribute('opacity',1);});
+  function frame(t){
+    const p = Math.min((t-t0)/dur,1), q = easeInOut(p);
+    R0.forEach((r,i)=>{
+      const b = attrBars[i];
+      const w = Math.abs(r)/maxA * BAR_MAX * q;
+      b.bar.setAttribute('fill', r>=0 ? C('--gold') : C('--neg'));
+      if(r>=0){ b.bar.setAttribute('x', BAR_ZERO); }
+      else{ b.bar.setAttribute('x', BAR_ZERO - w); }
+      b.bar.setAttribute('width', w.toFixed(1));
+      const tx = r>=0 ? BAR_ZERO + w + 6 : BAR_ZERO - w - 6;
+      b.val.setAttribute('x', tx.toFixed(1));
+      b.val.setAttribute('text-anchor', r>=0 ? 'start' : 'end');
+      b.val.textContent = (r>=0?'+':'')+ (r*q).toFixed(2);
+    });
+    if(p<1){ anim = requestAnimationFrame(frame); }
+    else{
+      R0.forEach((r,i)=>{ attrBars[i].val.textContent=(r>=0?'+':'')+r.toFixed(2); });
+      done();
+    }
+  }
+  anim = requestAnimationFrame(frame);
+}
+
+function play(){
+  cancelAnimationFrame(anim);
+  resetVisual();
+  const speed = parseFloat(speedSel.value);
+  const D = ms => ms*speed;
+  playBtn.textContent = '↻ Replay';
+
+  const res = forward(PRESETS[currentPreset]);
+  const target = res.probs.indexOf(Math.max(...res.probs));
+  const attr = attribute(res, target);
+  const maxNodeR = Math.max(...attr.R.flat().map(Math.abs));
+  const maxEdge = l => Math.max(...attr.edgeR[l].flat().map(Math.abs));
+
+  /* Phase 1: condensed forward pass */
+  setPhase(0);
+  forwardSweep(res, D(2200), ()=>{
+    /* highlight prediction */
+    const n = nodes[3][target];
+    n.circle.setAttribute('stroke', C('--gold'));
+    n.circle.setAttribute('stroke-width',4);
+
+    setTimeout(()=>{
+      /* Phase 2: seed relevance at the answer; dim everything else */
+      setPhase(1);
+      edges.forEach(e=>e.line.setAttribute('opacity',0.06));
+      nodes.forEach((layer,l)=>layer.forEach((nd,i)=>{
+        if(!(l===3 && i===target)){
+          nd.circle.setAttribute('fill','#fff');
+          nd.valText.setAttribute('opacity',0);
+        }
+      }));
+      fillRelevance(3, target, attr.R[3][target], maxNodeR);
+      nodes[3][target].circle.setAttribute('stroke', C('--gold'));
+      nodes[3][target].circle.setAttribute('stroke-width',4);
+
+      setTimeout(()=>{
+        /* Phase 3: output -> hidden2 */
+        setPhase(2);
+        backwardSweep(2, attr, maxEdge(2), D(1500), ()=>{
+          attr.R[2].forEach((r,i)=>fillRelevance(2,i,r,maxNodeR));
+          setTimeout(()=>{
+            /* Phase 4: hidden2 -> hidden1 */
+            setPhase(3);
+            backwardSweep(1, attr, maxEdge(1), D(1500), ()=>{
+              attr.R[1].forEach((r,i)=>fillRelevance(1,i,r,maxNodeR));
+              setTimeout(()=>{
+                /* Phase 5: hidden1 -> input */
+                setPhase(4);
+                backwardSweep(0, attr, maxEdge(0), D(1500), ()=>{
+                  attr.R[0].forEach((r,i)=>fillRelevance(0,i,r,maxNodeR));
+                  setTimeout(()=>{
+                    /* Phase 6: attribution bars + verdict */
+                    const R0 = attr.R[0];
+                    const top = R0.indexOf(Math.max(...R0));
+                    const feat = INPUT_LABELS[top].split('· ')[1];
+                    const cls = OUTPUT_LABELS[target];
+                    const sumR = R0.reduce((a,b)=>a+b,0);
+                    setPhase(5,
+                      `<b>The explanation.</b> <b>${feat}</b> carries the largest share of the evidence for the diagnosis “<b>${cls}</b>” (${(res.probs[target]*100).toFixed(1)}%). ` +
+                      `The attributions sum to ${sumR.toFixed(2)} ≈ the class score of ${attr.R[3][target].toFixed(2)} — the prediction has been fully accounted for by its inputs. ` +
+                      `This is the exact chart an engineer reads in a SHAP summary: not just <i>what</i> the model decided, but <i>which measurements convinced it</i>.`);
+                    animateAttrBars(attr, D(900), ()=>{
+                      verdictText.textContent = `“${cls}” — driven primarily by ${feat}`;
+                      verdictText.setAttribute('opacity',1);
+                      if(loopChk.checked){ setTimeout(play, D(2400)); }
+                    });
+                  }, D(600));
+                });
+              }, D(600));
+            });
+          }, D(600));
+        });
+      }, D(1400));
+    }, D(900));
+  });
+}
+
+document.querySelectorAll('.preset-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.preset-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    currentPreset = parseInt(btn.dataset.preset);
+    cancelAnimationFrame(anim);
+    resetVisual();
+    playBtn.textContent = '▶ Explain';
+  });
+});
+playBtn.addEventListener('click', play);
+</script>
+</body>
+</html>

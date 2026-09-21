@@ -119,6 +119,12 @@ def favicon() -> FileResponse:
     return FileResponse(WEB_DIR / "favicon.ico", media_type="image/x-icon")
 
 
+@app.get("/explainability")
+def explainability() -> FileResponse:
+    """Standalone explainer: how a prediction is traced back to its features."""
+    return FileResponse(WEB_DIR / "explainability.html", media_type="text/html")
+
+
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
