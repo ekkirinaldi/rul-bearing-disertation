@@ -1,0 +1,110 @@
+@page {
+  size: A5;
+  margin: 16mm 14mm 18mm 16mm;
+  @bottom-center { content: counter(page); font-size: 8pt; color: #666; }
+}
+
+:root {
+  --ink: #1d2433;
+  --muted: #5b6475;
+  --accent: #1f4e79;
+  --accent-soft: #e8f0f8;
+  --warn-soft: #fdf3e3;
+  --rule: #c9d2de;
+}
+
+html { font-size: 9.6pt; }
+
+body {
+  font-family: "Times New Roman", Times, serif;
+  color: var(--ink);
+  background: #fff;
+  line-height: 1.38;
+  max-width: 100%;
+  margin: 0;
+}
+
+header#title-block-header {
+  page-break-after: always;
+  text-align: center;
+  padding-top: 38mm;
+}
+header .title { font-size: 20pt; color: var(--accent); margin: 0 0 6mm; line-height: 1.2; }
+header .subtitle { font-size: 11.5pt; font-weight: normal; color: var(--muted); margin: 0 0 18mm; }
+header .author, header .date { font-size: 10.5pt; margin: 2mm 0; }
+
+nav#TOC { page-break-after: always; }
+nav#TOC::before { content: "Daftar Isi"; display: block; font-size: 14pt; font-weight: bold; color: var(--accent); margin-bottom: 4mm; }
+nav#TOC ul { list-style: none; padding-left: 0; margin: 0; }
+nav#TOC ul ul { padding-left: 5mm; }
+nav#TOC { font-size: 8.6pt; line-height: 1.3; }
+nav#TOC li { margin: 0.3mm 0; }
+nav#TOC a { color: var(--ink); text-decoration: none; }
+nav#TOC > ul > li > a { font-weight: bold; }
+
+h1 {
+  font-size: 15pt;
+  color: var(--accent);
+  border-bottom: 1.2pt solid var(--accent);
+  padding-bottom: 1.5mm;
+  margin: 0 0 4mm;
+  page-break-before: always;
+}
+h2 { font-size: 12pt; color: var(--accent); margin: 6mm 0 2mm; page-break-after: avoid; }
+h3 { font-size: 10.4pt; margin: 4mm 0 1.5mm; page-break-after: avoid; }
+p { margin: 0 0 2.4mm; text-align: justify; hyphens: auto; }
+ul, ol { margin: 0 0 2.4mm; padding-left: 5mm; }
+li { margin-bottom: 1mm; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 2mm 0 3.5mm;
+  font-size: 8.4pt;
+  line-height: 1.28;
+  page-break-inside: auto;
+}
+thead th {
+  background: var(--accent);
+  color: #fff;
+  text-align: left;
+  padding: 1.2mm 1.5mm;
+  font-weight: bold;
+}
+td { padding: 1.1mm 1.5mm; border-bottom: 0.5pt solid var(--rule); vertical-align: top; }
+tr { page-break-inside: avoid; }
+tbody tr:nth-child(even) td { background: #f6f8fb; }
+
+math[display="block"] { margin: 2.2mm 0; font-size: 105%; overflow-x: auto; }
+
+.jawab {
+  background: var(--accent-soft);
+  border-left: 2.4pt solid var(--accent);
+  padding: 2.2mm 3mm;
+  margin: 3mm 0 4mm;
+  page-break-inside: avoid;
+}
+.jawab p { margin: 0; }
+
+.cover-note {
+  font-size: 8.8pt;
+  color: var(--muted);
+  border-top: 0.5pt solid var(--rule);
+  border-bottom: 0.5pt solid var(--rule);
+  padding: 2mm 0;
+  margin: 0 0 4mm;
+}
+
+.bib p { padding-left: 7mm; text-indent: -7mm; text-align: left; font-size: 8.6pt; margin-bottom: 1.6mm; }
+
+code { font-family: Menlo, Consolas, monospace; font-size: 85%; }
+
+h2.newpage { page-break-before: always; margin-top: 0; }
+
+figure { margin: 3mm 0 4mm; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; max-height: 92mm; }
+figcaption { font-size: 8.2pt; color: var(--muted); text-align: left; line-height: 1.3; margin-top: 1mm; }
+
+.compact table { font-size: 7.6pt; margin-bottom: 1.5mm; line-height: 1.2; }
+.compact td { padding: 0.6mm 1.3mm; }
+.compact p { font-size: 8pt; color: var(--muted); }
