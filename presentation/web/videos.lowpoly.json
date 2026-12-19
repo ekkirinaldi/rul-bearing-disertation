@@ -1,0 +1,15 @@
+[
+  {"after": 2,  "scene": "01-kurva-pf",           "title": "Kurva P-F: selang waktu untuk bertindak"},
+  {"after": 2,  "scene": "g1-rms-bearing-1_3",    "title": "Kurva P-F nyata: RMS bearing 1_3 sampai gagal"},
+  {"after": 7,  "scene": "03-pembagian-data",     "title": "Tiga dataset dan cara membaginya"},
+  {"after": 8,  "scene": "02-impuls-bearing",     "title": "Dari cacat outer race ke impuls pada raw signal"},
+  {"after": 9,  "scene": "10-dua-jalur",          "title": "Dua jalur, satu keputusan perawatan"},
+  {"after": 11, "scene": "04-wdcnn",              "title": "WDCNN membaca raw signal 2.048 titik"},
+  {"after": 12, "scene": "06-health-indicator",   "title": "Health indicator dan window RUL"},
+  {"after": 12, "scene": "07-tiga-backbone",      "title": "Tiga backbone RUL"},
+  {"after": 13, "scene": "g2-rul-bearing-1_3",    "title": "Estimasi RUL bearing 1_3 terhadap ground truth"},
+  {"after": 15, "scene": "05-fault-signature-map", "title": "Fault Signature Maps dari SHAP"},
+  {"after": 17, "scene": "08-sae-bpfx",           "title": "SAE-BPFx: latent feature dan frekuensi bearing"},
+  {"after": 19, "scene": "09-uji-skf-or1",        "title": "Uji pada mesin grinding OR-1 PT SKF Indonesia"},
+  {"after": 19, "scene": "g3-rul-skf-or1",        "title": "Estimasi RUL channel 3-02 di PT SKF Indonesia"}
+]

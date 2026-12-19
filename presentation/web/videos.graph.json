@@ -1,0 +1,7 @@
+[
+  {"after": 2,  "scene": "g1-rms-bearing-1_3",   "title": "Kurva P-F nyata: RMS bearing 1_3 sampai gagal"},
+  {"after": 11, "scene": "g4-wdcnn-train-loss",  "title": "Train loss WDCNN pada CWRU"},
+  {"after": 12, "scene": "g5-val-rmse-phm2012",  "title": "RMSE validasi Mamba-xLSTM-Net pada PHM2012"},
+  {"after": 13, "scene": "g2-rul-bearing-1_3",   "title": "Estimasi RUL bearing 1_3 terhadap ground truth"},
+  {"after": 19, "scene": "g3-rul-skf-or1",       "title": "Estimasi RUL channel 3-02 di PT SKF Indonesia"}
+]
