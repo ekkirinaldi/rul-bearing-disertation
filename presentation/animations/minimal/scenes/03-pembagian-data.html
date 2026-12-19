@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Cara data dibagi: latih, validasi, uji</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Slide "Dataset": how the data are split (booklet figure k_data_split). Code is ground truth:
+   - CWRU temporal split, 230 segments per class = 124 latih / 31 validasi / 75 uji, 1.240 / 310 / 750 in total:
+     research/notebooks/Journal1_Fault Signature Maps.ipynb, cells 10 and 56 ("Train/Val/Test split: 1240/310/750 (temporal)").
+     Every bar drawn here is one segment (230 bars).
+   - PHM2012 bearing-wise 7 / 2 / 8: research/Mamba-xLSTM/results/runs/20260515_174110_algorithm_comparison_phm2012_mamba_xlstm_net_s42/config.yaml
+     train 1_1 1_2 1_4 2_1 2_3 2_5 3_1; val 1_5 2_2; test 1_3 1_6 1_7 2_4 2_6 2_7 3_2 3_3.
+   - XJTU-SY bearing-wise 9 / 3 / 3: .../20260611_104213_algorithm_comparison_xjtusy_mamba_xlstm_net_s42/config.yaml */
+(function () {
+const { tl, el, g, text, show, hide, pop, captions, done, gsap } = M;
+const INK = '#16284B', GOLD = '#B8923B', GREY = '#8C93A1', PALE = '#D9DDE4';
+// ================= beat a: CWRU, split along time =================
+const A = g();
+text(155, 240, 'CWRU: rekaman satu kelas dipotong menjadi 230 segmen', 'ink', A);
+const BX0 = 155, BW = 6, STEP = 7, BY = 300, BH = 130, NTR = 124, NVA = 31, N = 230;
+const bars = [];
+for (let i = 0; i < N; i++) {
+  const b = el('rect', { x: BX0 + i * STEP, y: BY, width: BW, height: BH, style: `fill:${PALE}`, opacity: 0 }, A);
+  bars.push(b);
+  tl.to(b, { opacity: 1, duration: .12 }, 0.5 + i * 0.007);                     // segments arrive in time order
+  const c = i < NTR ? INK : i < NTR + NVA ? GOLD : GREY;
+  tl.to(b, { fill: c, duration: .15 }, 2.5 + i * 0.006);                        // the split sweeps along the same order
+}
+const ax = g(null, A); const AY = BY + BH + 40, AXE = BX0 + N * STEP;
+el('path', { d: `M${BX0},${AY} H${AXE} m-16,-10 l16,10 l-16,10`, class: 's thin' }, ax);
+text(AXE, AY + 44, 'waktu dalam rekaman', 'sm', ax, 'end');
+show(ax, 0.6);
+function bracket(i0, i1, label, cls, at) {
+  const x0 = BX0 + i0 * STEP, x1 = BX0 + i1 * STEP - 1, y = AY + 90, gr = g(null, A);
+  el('path', { d: `M${x0},${y - 14} v14 H${x1} v-14`, class: 's thin' + (cls === 'gold' ? ' gold' : ''), style: cls === 'mute' ? `stroke:${GREY}` : '' }, gr);
+  text((x0 + x1) / 2, y + 46, label, cls === 'mute' ? '' : cls, gr, 'middle');
+  show(gr, at);
+}
+bracket(0, NTR, 'latih: 124 segmen', 'ink', 2.7);
+bracket(NTR, NTR + NVA, 'validasi: 31', 'gold', 3.3);
+bracket(NTR + NVA, N, 'uji: 75 segmen', 'mute', 3.6);
+const tot = text(960, AY + 250, 'Sepuluh kelas: 1.240 latih, 310 validasi, 750 uji', 'ink', A, 'middle');
+tot.setAttribute('style', 'font-size:38px'); show(tot, 4.0);
+hide(A, 5.3, .4);
+// ================= beat b: PHM2012, whole bearings =================
+const B = g(); show(B, 5.7);
+text(155, 220, 'PHM2012: 17 bearing, masing-masing direkam sampai gagal', 'ink', B);
+const SETS = { tr: ['1_1', '1_2', '1_4', '2_1', '2_3', '2_5', '3_1'], va: ['1_5', '2_2'], te: ['1_3', '1_6', '1_7', '2_4', '2_6', '2_7', '3_2', '3_3'] };
+const ALL = ['1_1', '1_2', '1_3', '1_4', '1_5', '1_6', '1_7', '2_1', '2_2', '2_3', '2_4', '2_5', '2_6', '2_7', '3_1', '3_2', '3_3'];
+const BIN = { tr: { x: 200, w: 520, c: INK, cols: 4, label: 'latih: 7 bearing', cls: 'ink' },
+              va: { x: 800, w: 290, c: GOLD, cols: 2, label: 'validasi: 2', cls: 'gold' },
+              te: { x: 1170, w: 520, c: GREY, cols: 4, label: 'uji: 8 bearing', cls: '' } };
+const BINY = 480, BINH = 320;
+for (const k in BIN) {
+  const b = BIN[k];
+  b.rect = el('rect', { x: b.x, y: BINY, width: b.w, height: BINH, rx: 16, class: 's thin', style: `stroke:${b.c}` }, B);
+  text(b.x + b.w / 2, BINY - 22, b.label, b.cls, B, 'middle');
+}
+const slot = (k, j) => { const b = BIN[k], pad = (b.w - (b.cols - 1) * 120) / 2; return [b.x + pad + (j % b.cols) * 120, BINY + 90 + Math.floor(j / b.cols) * 140]; };
+const rings = {}; const cnt = { tr: 0, va: 0, te: 0 };
+ALL.forEach((id, i) => {
+  const k = SETS.tr.includes(id) ? 'tr' : SETS.va.includes(id) ? 'va' : 'te';
+  const r = g(null, B);
+  el('circle', { cx: 0, cy: 0, r: 30, class: 's f-bg' }, r);
+  const core = el('circle', { cx: 0, cy: 0, r: 13, class: 's thin f-bg' }, r);
+  text(0, 62, id, 'sm', r, 'middle');
+  const x0 = 210 + i * 93.75, y0 = 300;
+  gsap.set(r, { x: x0, y: y0 });
+  const [sx, sy] = slot(k, cnt[k]++), at = 6.7 + i * 0.15;
+  tl.to(r, { x: sx, y: sy, duration: .7, ease: 'power2.inOut' }, at);           // the whole bearing goes to one set
+  tl.to(core, { fill: BIN[k].c, duration: .2 }, at + .6);
+  rings[id] = { r, sx, sy };
+});
+const note = text(1690, 870, 'XJTU-SY: 9 / 3 / 3 bearing', '', B, 'end'); show(note, 9.6);
+// ================= beat c: no bearing in two sets =================
+const t3 = rings['1_3'], TX = 650, C0 = 11.0;                  // tries to drop into the train bin from above
+tl.to(t3.r, { x: TX, y: 360, duration: .9, ease: 'power2.inOut' }, C0);
+tl.to(t3.r, { y: BINY - 34, duration: .3, ease: 'power2.in' }, C0 + .9);
+tl.to(BIN.tr.rect, { stroke: '#C0392B', duration: .12 }, C0 + 1.2);
+const X = g(null, B); el('path', { d: `M${TX - 26},${BINY - 26} l52,52 m0,-52 l-52,52`, class: 's red', 'stroke-width': 9 }, X);
+pop(X, C0 + 1.2, .3);
+tl.to(t3.r, { y: 350, duration: .25, ease: 'power2.out' }, C0 + 1.2);
+tl.to(t3.r, { x: t3.sx, y: t3.sy, duration: .9, ease: 'power2.inOut' }, C0 + 2.0);
+tl.to(BIN.tr.rect, { stroke: INK, duration: .4 }, C0 + 2.7);
+hide(X, C0 + 2.9, .4);
+captions([
+  [0.3, 2.5, 'Rekaman dipotong menjadi segmen menurut urutan waktu'],
+  [2.5, 5.5, 'Bagian awal untuk latih, bagian akhir untuk uji'],
+  [5.8, 10.8, 'Pada data RUL, satu bearing utuh masuk ke satu set'],
+  [10.8, 15, 'Tidak ada bearing uji yang ikut melatih model'],
+]);
+done();
+})();
+</script>
+</div></body></html>

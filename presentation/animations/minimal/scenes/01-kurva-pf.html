@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="14">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Kurva P-F: selang waktu untuk bertindak</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Slide "Latar belakang": the P-F curve (booklet figure k_pf_curve).
+   Conceptual, no measured numbers on screen. P = the defect first becomes readable
+   in vibration; F = the component fails its function; the P-F interval is the time
+   left to plan maintenance. */
+(function () {
+const { tl, el, g, text, show, pop, captions, clock, done, clamp, smooth } = M;
+// ---- machine (left) ----
+const mach = g();
+el('line', { x1: 140, y1: 640, x2: 660, y2: 640, class: 's' }, mach);                    // floor
+el('rect', { x: 160, y: 470, width: 170, height: 140, rx: 10, class: 's' }, mach);       // motor
+el('path', { d: 'M190,610 v30 M300,610 v30', class: 's thin' }, mach);
+el('line', { x1: 330, y1: 540, x2: 560, y2: 540, class: 's' }, mach);                    // shaft
+el('rect', { x: 540, y: 460, width: 100, height: 160, rx: 10, class: 's f-bg' }, mach);  // load
+el('path', { d: 'M560,620 v20 M620,620 v20', class: 's thin' }, mach);
+const BX = 440, BY = 540;
+el('path', { d: `M${BX - 62},640 v-70 a62,62 0 0 1 124,0 v70`, class: 's f-bg' }, mach); // bearing housing
+el('circle', { cx: BX, cy: BY, r: 40, class: 's thin f-bg' }, mach);
+el('circle', { cx: BX, cy: BY, r: 16, class: 's thin f-bg' }, mach);
+const spin = g(null, mach);
+for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; el('circle', { cx: BX + 28 * Math.cos(a), cy: BY + 28 * Math.sin(a), r: 7, class: 'f-ink' }, spin); }
+text(245, 450, 'motor', '', null, 'middle');
+text(BX, 700, 'bearing', 'ink', null, 'middle');
+const rings = []; for (let i = 0; i < 3; i++) rings.push(el('circle', { cx: BX, cy: BY, r: 70, class: 's thin gold', opacity: 0 }));
+// ---- chart (right) ----
+const X0 = 800, X1 = 1740, Y0 = 800, Y1 = 330, XP = .40, XF = .92, LOW = .10;
+el('path', { d: `M${X0},${Y1 - 70} V${Y0} H${X1 + 30}`, class: 's thin' });
+text(X0, Y1 - 90, 'kondisi', '');
+text(X0, Y0 + 50, 'waktu operasi', '');
+const cond = (x) => x <= XP ? 1 : 1 - (1 - LOW) * Math.pow((x - XP) / (XF - XP), 2.1);
+const px = (x) => X0 + x * (X1 - X0), py = (c) => Y0 - c * (Y0 - Y1);
+const PX = px(XP), FX = px(XF), PY = py(1), FY = py(LOW);
+// P-F band (grows from P to F)
+const band = el('rect', { x: PX, y: Y1 - 14, width: 0, height: Y0 - Y1 + 14, class: 'f-tint' });
+const curve = el('path', { class: 's', d: '' });
+const tip = el('circle', { r: 10, class: 'f-ink' });
+// progress of the curve over time: healthy stretch, pause at P, fall to F
+const T = [[0.6, 0], [3.8, XP], [4.6, XP], [9.4, XF]];
+function prog(t) { if (t <= T[0][0]) return 0; for (let i = 1; i < T.length; i++) if (t <= T[i][0]) { const [a, xa] = T[i - 1], [b, xb] = T[i]; return xa + (xb - xa) * (t - a) / (b - a); } return XF; }
+const TP = 3.8, TF = 9.4;
+clock((t) => {
+  const xe = prog(t);
+  let d = ''; const n = Math.max(2, Math.ceil(xe * 240));
+  for (let i = 0; i <= n; i++) { const x = xe * i / n; d += (i ? 'L' : 'M') + px(x).toFixed(1) + ',' + py(cond(x)).toFixed(1); }
+  curve.setAttribute('d', d); tip.setAttribute('cx', px(xe)); tip.setAttribute('cy', py(cond(xe)));
+  // machine: spins until F, vibrates more and more after P
+  const sev = clamp((xe - XP) / (XF - XP), 0, 1), run = t < TF ? 1 : clamp(1 - (t - TF) / .5, 0, 1);
+  const ang = t < TF ? t * 200 : TF * 200 + 50 * (1 - Math.pow(1 - clamp((t - TF) / .5, 0, 1), 2));
+  spin.setAttribute('transform', `rotate(${ang} ${BX} ${BY})`);
+  const sh = sev * 7 * run * (t > TP ? 1 : 0);
+  mach.setAttribute('transform', `translate(${(sh * Math.sin(t * 61)).toFixed(2)} ${(sh * .5 * Math.sin(t * 83 + 1)).toFixed(2)})`);
+  rings.forEach((r, i) => {
+    const on = t > TP && t < TF + .6;
+    const ph = ((t * (0.9 + sev)) + i / 3) % 1;
+    r.setAttribute('r', 66 + ph * (40 + 70 * sev));
+    r.setAttribute('opacity', on ? (1 - ph) * (.35 + .65 * sev) * (t < TF ? 1 : clamp(1 - (t - TF) / .6, 0, 1)) : 0);
+    r.setAttribute('class', 's thin ' + (sev > .7 ? 'red' : 'gold'));
+  });
+});
+// P and F markers
+const pm = g(); el('circle', { cx: PX, cy: PY, r: 15, class: 'f-gold' }, pm); pop(pm, TP);
+const pl = g(); text(PX, PY - 80, 'P', 'big', pl, 'middle'); pl.lastChild.setAttribute('style', 'fill:var(--gold)');
+text(PX, PY - 34, 'cacat mulai terbaca pada vibrasi', 'gold', pl, 'middle'); show(pl, TP + .2);
+const fm = g(); el('circle', { cx: FX, cy: FY, r: 15, class: 'f-red' }, fm); pop(fm, TF);
+const fl = g(); text(FX - 30, FY - 10, 'F', 'big', fl, 'end'); fl.lastChild.setAttribute('style', 'fill:var(--red)');
+text(FX - 90, FY - 22, 'gagal berfungsi', 'red', fl, 'end'); show(fl, TF + .2);
+const stop = text(BX, 745, 'berhenti', 'red', null, 'middle'); show(stop, TF + .3);
+// band
+tl.to(band, { attr: { width: FX - PX }, duration: 1.2, ease: 'power2.inOut' }, 10.6);
+const bl = g(); const by = Y0 + 34;
+el('path', { d: `M${PX},${by - 14} v14 H${FX} v-14`, class: 's thin gold' }, bl);
+text((PX + FX) / 2, by + 46, 'selang P-F', 'gold', bl, 'middle'); bl.lastChild.setAttribute('style', 'font-size:40px');
+show(bl, 11.4);
+captions([
+  [0.3, 3.7, 'Mesin berjalan, bearing masih sehat'],
+  [3.7, 7.0, 'Di titik P, kerusakan mulai terbaca pada vibrasi'],
+  [7.0, 10.5, 'Jika dibiarkan, kondisi turun sampai titik F'],
+  [10.5, 14, 'Selang P-F adalah waktu untuk merencanakan perawatan'],
+]);
+done();
+})();
+</script>
+</div></body></html>

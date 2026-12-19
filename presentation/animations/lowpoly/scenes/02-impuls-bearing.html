@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<!-- Slide "Bentuk Sinyal Dataset": why an outer-race defect shows up as evenly spaced impulses.
+     Facts (Journal1 notebook): CWRU load 1, 1.772 rpm, SKF 6205-2RS, BPFO = 3,5848 x f_s = 105,9 Hz,
+     so impacts are 9,44 ms apart; one 2.048-point window at 48 kHz = 42,67 ms holds about 4,5 of them. -->
+<link rel="stylesheet" href="lib/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, cyl, sphere, ring, ribbon, setRibbon,
+         smooth, ease, lerp, clamp, sign, captions, tag, run } from "./lib/ps1.js";
+
+reseed(1772);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 9, far: 26, fov: 40 });
+
+// ------------------------------------------------------------ light
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.6); key.position.set(-3, 4, 5); scene.add(key);
+
+// ------------------------------------------------------------ workshop: floor, back wall, bench
+const T = {
+  floor: (() => { const t = flat(0x4a4f57, 0.08, 32); return t; })(),
+  wall: tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x2c3444, 0.07); for (let x = 0; x < 32; x += 8) for (let y = 0; y < 32; y++) px(g, x, y, col(0x222938)); }),
+  steel: flat(0x9aa3ad, 0.05),
+  dark: flat(0x2b2f36, 0.08),
+  housing: tex(16, 16, (g) => { noise(g, 0, 0, 16, 16, 0x3f6d8f, 0.06); px(g, 0, 15, col(0x284a63), 16, 1); }),
+};
+T.floor.repeat.set(10, 6); T.wall.repeat.set(8, 3);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), lam({ map: T.floor })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.75; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), lam({ map: T.wall })); wall.position.set(0, 2, -4.2); scene.add(wall);
+const bench = box(scene, 7.4, 0.25, 2.6, lam({ map: T.dark }), 0.9, -1.45, -0.6);
+
+// ------------------------------------------------------------ the bearing (SKF 6205: nine balls)
+const B = new THREE.Group(); B.position.set(-1.25, 0, 0); scene.add(B);
+const mSteel = lam({ map: T.steel, color: 0xdfe6ee });
+const mRace = lam({ map: T.steel, color: 0xc7ced8 });
+const outer = ring(B, 1.0, 1.2, 0.42, 22, mRace);
+const inner = new THREE.Group(); B.add(inner);
+ring(inner, 0.5, 0.68, 0.42, 20, mRace);
+for (let k = 0; k < 6; k++) {                                  // marks on the inner ring face show it turning
+  const a = k / 6 * Math.PI * 2;
+  box(inner, 0.07, 0.07, 0.02, lam({ color: 0x59636f }), Math.cos(a) * 0.59, Math.sin(a) * 0.59, 0.22);
+}
+const shaft = cyl(inner, 0.5, 0.5, 1.6, 14, lam({ map: T.dark, color: 0x8b8f96 })); shaft.rotation.x = Math.PI / 2;
+box(inner, 0.12, 0.5, 0.05, lam({ color: 0xe0a33a }), 0, 0.24, 0.82);       // key on the shaft end
+// pillow-block housing behind and below
+const hous = box(B, 2.9, 0.5, 0.7, lam({ map: T.housing }), 0, -1.35, -0.12);
+box(B, 0.5, 1.05, 0.7, lam({ map: T.housing }), -1.2, -0.65, -0.12);
+box(B, 0.5, 1.05, 0.7, lam({ map: T.housing }), 1.2, -0.65, -0.12);
+
+const N = 9, PITCH = 0.84;
+const cage = new THREE.Group(); B.add(cage);
+const balls = [];
+for (let i = 0; i < N; i++) {
+  const a = i / N * Math.PI * 2;
+  const b = sphere(cage, 0.155, mSteel, Math.cos(a) * PITCH, Math.sin(a) * PITCH, 0, 8);
+  balls.push(b);
+  const bar = box(cage, 0.05, 0.2, 0.36, lam({ color: 0xb3884a }), Math.cos(a + Math.PI / N) * PITCH, Math.sin(a + Math.PI / N) * PITCH, 0);
+  bar.rotation.z = a + Math.PI / N;
+}
+
+// the defect: a pit on the outer race, at the bottom where the load sits
+const DEF = -Math.PI / 2;
+const pit = box(B, 0.16, 0.06, 0.3, basic({ color: 0x120d0a }), 0, -1.0 + 0.025, 0.02);
+const pitRim = box(B, 0.22, 0.02, 0.32, basic({ color: 0x6b3a1c }), 0, -0.995, 0.02);
+const spark = sphere(B, 0.12, basic({ color: 0xffd34a, transparent: true }), 0, -0.9, 0.24, 6);
+const shocks = [0, 1].map(() => {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 4, 18), basic({ color: 0xff9a2e, transparent: true }));
+  m.position.set(0, -1.0, 0.24); B.add(m); return m;
+});
+const lbPit = sign("CACAT EDM", { s: 1, fg: 0xffffff, bg: 0x7a1f12, height: 0.17 });
+lbPit.position.set(0, -1.21, 0.25); B.add(lbPit);
+const lbOR = sign("OUTER RACE", { s: 1, fg: 0x101522, bg: 0xfff21a, height: 0.15 });
+lbOR.position.set(1.05, 0.98, 0.24); lbOR.rotation.z = -0.55; B.add(lbOR);
+
+// motion, slowed down: the real ball pass every 9,44 ms is shown every 0,62 s
+const PASS = 0.62;                       // s on screen per ball pass (= 9,44 ms)
+const W_CAGE = (2 * Math.PI / N) / PASS; // cage turns at FTF
+const W_INNER = W_CAGE * 2.51;           // shaft at f_s; f_s / FTF = 29,53 / 11,76 for the 6205
+const T0 = 0.5;                          // first impact on screen
+const ph0 = DEF - W_CAGE * T0;           // ball 0 reaches the pit at T0
+const impacts = []; for (let k = 0; k < 40; k++) impacts.push(T0 + k * PASS);
+
+// ------------------------------------------------------------ the scope: one row of the raw signal
+const S = new THREE.Group(); S.position.set(2.55, 0.15, -0.35); S.rotation.y = -0.28; scene.add(S);
+const SW = 3.0, SH = 1.7;
+box(S, SW + 0.22, SH + 0.22, 0.3, lam({ map: T.dark, color: 0x6c727c }), 0, 0, -0.17);
+box(S, 0.22, 1.0, 0.22, lam({ map: T.dark }), 0, -1.4, -0.2);
+const screenTex = tex(96, 54, (g) => {
+  px(g, 0, 0, col(0x0b1712), 96, 54);
+  for (let x = 0; x < 96; x += 12) for (let y = 0; y < 54; y++) if (y % 2 === 0) px(g, x, y, col(0x1b3a2c));
+  for (let y = 3; y < 54; y += 12) for (let x = 0; x < 96; x++) if (x % 2 === 0) px(g, x, y, col(0x1b3a2c));
+  for (let x = 0; x < 96; x++) px(g, x, 27, col(0x24503c));
+});
+screenTex.wrapS = screenTex.wrapT = THREE.ClampToEdgeWrapping;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), basic({ map: screenTex })); S.add(screen);
+
+const NP = 300, WIN = 2.8;                   // the screen shows 2,8 s = 42,67 ms = 2.048 samples
+const RING_HZ = 7.5, DECAY = 5.5;
+function sig(tau) {
+  let v = 0;
+  for (const tk of impacts) { const d = tau - tk; if (d >= 0 && d < 1.6) v += Math.exp(-d * DECAY) * Math.sin(2 * Math.PI * RING_HZ * d + 0.4); }
+  return v;
+}
+const noiseTab = Array.from({ length: 4096 }, () => (rnd() * 2 - 1));
+const trace = ribbon(S, Array.from({ length: NP }, () => ({ x: 0, y: 0, z: 0.02 })), 0.026, basic({ color: 0x7dffa8 }));
+const pts = Array.from({ length: NP }, () => ({ x: 0, y: 0, z: 0.02 }));
+// draw the signal from the left edge, then let it scroll once the screen is full
+function traceAt(t) {
+  const right = Math.max(t, 0.001);
+  const left = right - WIN;
+  for (let i = 0; i < NP; i++) {
+    const tau = left + (i / (NP - 1)) * WIN;
+    const x = -SW / 2 + 0.08 + (i / (NP - 1)) * (SW - 0.16);
+    const visible = tau >= 0 && tau <= t;
+    const y = visible ? 0.55 * sig(tau) + 0.03 * noiseTab[(Math.floor(tau * 120) & 4095)] : 0;
+    pts[i].x = x; pts[i].y = clamp(y, -0.72, 0.72) - 0.02; pts[i].z = 0.02;
+  }
+  setRibbon(trace, pts, 0.026);
+  return { left, right };
+}
+const xOf = (tau, left) => -SW / 2 + 0.08 + ((tau - left) / WIN) * (SW - 0.16);
+
+// spacing marker between two impulses, and the window bracket
+const mMark = basic({ color: 0xfff21a });
+const gap = new THREE.Group(); S.add(gap);
+const gapBar = box(gap, 1, 0.025, 0.01, mMark, 0, 0, 0.03);
+const gapL = box(gap, 0.025, 0.16, 0.01, mMark, 0, 0, 0.03);
+const gapR = box(gap, 0.025, 0.16, 0.01, mMark, 0, 0, 0.03);
+const win = new THREE.Group(); S.add(win);
+const winBar = box(win, SW - 0.16, 0.03, 0.01, basic({ color: 0xff9a2e }), 0, -SH / 2 + 0.13, 0.03);
+box(win, 0.03, 0.2, 0.01, basic({ color: 0xff9a2e }), -SW / 2 + 0.08, -SH / 2 + 0.2, 0.03);
+box(win, 0.03, 0.2, 0.01, basic({ color: 0xff9a2e }), SW / 2 - 0.08, -SH / 2 + 0.2, 0.03);
+
+// ------------------------------------------------------------ DOM text
+const tGap = tag("", "tag");
+const tWin = tag("2.048 titik = 42,67 ms", "tag tag-orange");
+const tBpfo = tag("BPFO = 3,5848 &times; 29,53 Hz = <b>105,9 Hz</b>", "tag tag-big");
+const caps = captions([
+  { text: "setiap bola menghantam cacat di outer race", from: 0.4, to: 4.0 },
+  { text: "satu hantaman, satu impuls pada sinyal", from: 4.0, to: 7.6 },
+  { text: "jaraknya tetap, ditentukan geometri bearing", from: 7.6, to: 11.3 },
+  { text: "satu window WDCNN memuat ±4,5 impuls", from: 11.3, to: 15.1 },
+]);
+const slow = tag("gerak lambat ±60×", "chip");
+
+// ------------------------------------------------------------ time
+const C = [
+  { t: 0.0, p: [-0.8, 0.1, 4.7], l: [-1.2, -0.5, 0] },
+  { t: 3.6, p: [-0.3, 0.3, 5.0], l: [-0.6, -0.45, 0] },
+  { t: 6.6, p: [0.85, 0.55, 6.1], l: [0.75, 0.0, -0.2] },
+  { t: 9.6, p: [2.0, 0.3, 3.9], l: [2.45, 0.1, -0.35] },
+  { t: 15.0, p: [1.75, 0.35, 4.25], l: [2.4, 0.08, -0.35] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const A = C[i], Bk = C[i + 1], k = smooth(A.t, Bk.t, t);
+  cp.set(...A.p).lerp(b3.set(...Bk.p), k); ct.set(...A.l).lerp(a3.set(...Bk.l), k);
+  camera.position.copy(cp); camera.position.y += 0.03 * Math.sin(t * 0.9); camera.lookAt(ct);
+}
+const wp = new THREE.Vector3();
+function renderAt(t) {
+  cam(t);
+  // bearing motion
+  cage.rotation.z = ph0 + W_CAGE * t;
+  inner.rotation.z = W_INNER * t;
+  for (const b of balls) b.rotation.z = -W_INNER * 1.9 * t;
+  // impact flash: time since the most recent impact
+  let since = 9; for (const tk of impacts) if (tk <= t) since = t - tk;
+  const f = Math.exp(-since * 9);
+  spark.material.opacity = f; spark.scale.setScalar(0.6 + 1.4 * f);
+  shocks.forEach((s, j) => { const d = since - j * 0.06; const k = d > 0 ? d : 9; s.scale.setScalar(0.4 + 4.5 * k); s.material.opacity = clamp(1 - k * 3.2, 0, 1); });
+  B.position.y = 0.012 * f * Math.sin(t * 90);           // the whole bearing shivers on impact
+
+  // scope
+  const { left } = traceAt(t);
+  // spacing marker between the 2nd and 3rd impulses still on screen
+  const onScreen = impacts.filter((tk) => tk >= left + 0.05 && tk <= t - 0.05);
+  const gOn = t > 7.8 && onScreen.length >= 3;
+  gap.visible = gOn;
+  if (gOn) {
+    const a = xOf(onScreen[onScreen.length - 3], left), b = xOf(onScreen[onScreen.length - 2], left);
+    const y = 0.66;
+    gapBar.scale.x = b - a; gapBar.position.set((a + b) / 2, y, 0.03); gapL.position.set(a, y, 0.03); gapR.position.set(b, y, 0.03);
+    S.localToWorld(wp.set((a + b) / 2, y + 0.12, 0.03)); tGap.set("9,44 ms"); tGap.at(camera, wp, true, 0, -30);
+  } else tGap.show(false);
+  const wOn = t > 11.3; win.visible = wOn;
+  S.localToWorld(wp.set(0, -SH / 2 + 0.13, 0.03)); tWin.at(camera, wp, wOn, 0, 40);
+  S.localToWorld(wp.set(0, SH / 2 + 0.25, 0)); tBpfo.at(camera, wp, t > 8.6, 0, -10);
+  tBpfo.opacity(smooth(8.6, 9.2, t));
+  B.localToWorld(wp.set(1.0, 1.4, 0)); slow.at(camera, wp, t > 0.6 && t < 6.6, 0, 0); slow.opacity(smooth(0.6, 1.0, t) * (1 - smooth(6.0, 6.6, t)));
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  caps(t);
+}
+run(renderAt);
+</script>
+</div>
+</body></html>

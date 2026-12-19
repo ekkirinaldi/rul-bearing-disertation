@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="16">
+<!-- Slides "Fault Signature Maps", "Akurasi Belum Menjelaskan Alasan Model", "FSM per Kelas".
+     Sources (research/notebooks/Journal1_Fault Signature Maps.ipynb):
+       cell 2   SHAP DeepExplainer, 300 background, 500 test samples (50 per class); output (n x 2048) per class
+       cell 2/46 three FSM variants: signed, absolute (primary), variance
+       cell 46  absolute FSM: OR rows bright in the first ~500 positions; signed FSM uniform (values cancel)
+       cell 47  "FSM Split-Half Stability (cosine sim per class): 0.9400"
+     The heat-map cells and the SHAP bars are schematic (they follow the qualitative description in cell 46);
+     no value other than 2.048, 50 and 0,940 is shown. -->
+<link rel="stylesheet" href="lib/style.css">
+<style>.tag-sm{font-size:32px;color:#fff21a}.tag-row{font-size:26px;color:#dfe6ee;transform:translate(-100%,-50%)}.tag-panel{font-size:34px;color:#fff}.tag-dim{color:#8f99a8}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, ribbon,
+         smooth, ease, lerp, clamp, sign, captions, tag, run } from "./lib/ps1.js";
+
+reseed(940);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 10, far: 28, fov: 42 });
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.4); key.position.set(-3, 6, 6); scene.add(key);
+
+const floorT = tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x30363f, 0.07); for (let i = 0; i < 32; i++) { px(g, i, 0, col(0x3d4550)); px(g, 0, i, col(0x3d4550)); } });
+floorT.repeat.set(14, 10);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(36, 24), lam({ map: floorT })); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.05; scene.add(floor);
+const wallT = tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x252c3a, 0.06); for (let x = 0; x < 32; x += 8) for (let y = 0; y < 32; y++) px(g, x, y, col(0x1e2431)); });
+wallT.repeat.set(10, 3);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(36, 9), lam({ map: wallT })); wall.position.set(0, 3.5, -7.5); scene.add(wall);
+
+// ------------------------------------------------------------ samples of one class (outer race): signal boards with SHAP bars
+const BW = 5.6, NB = 64;                      // board width; 64 bars, each covers 32 of the 2.048 points
+const IMP = 9.44 / 42.67;
+function sigAt(u, ph) { let v = 0; for (let k = 0; k < 6; k++) { const d = u - (ph + k * IMP); if (d >= 0) v += Math.exp(-d * 55) * Math.sin(d * 560); } return v; }
+const heat = (v) => { const c = [0x0c1018, 0x1b2f5a, 0x2a5c96, 0x2fa3a8, 0x8fd16a, 0xf2c14e, 0xfff2a8]; const k = clamp(v, 0, 0.999) * (c.length - 1); return c[Math.floor(k + 0.5)]; };
+const mBoard = lam({ map: flat(0x121a16, 0.05) });
+const mSig = basic({ color: 0x7dffa8 });
+const barMats = Array.from({ length: 7 }, (_, i) => basic({ color: heat(i / 6) }));
+const boards = [];
+const NS = 8;
+for (let k = 0; k < NS; k++) {
+  const g = new THREE.Group(); g.position.set(0, 0, -k * 0.75); scene.add(g);
+  box(g, BW + 0.2, 1.0, 0.06, mBoard, 0, 0.5, -0.04);
+  const ph = 0.03 + 0.12 * rnd();
+  const pts = Array.from({ length: 300 }, (_, i) => { const u = i / 299; return { x: -BW / 2 + u * BW, y: 0.5 + 0.32 * sigAt(u, ph) + 0.025 * (rnd() * 2 - 1), z: 0.0 }; });
+  ribbon(g, pts, 0.026, mSig);
+  const bars = [];
+  for (let b = 0; b < NB; b++) {
+    const u = (b + 0.5) / NB;
+    let e = 0; for (let j = 0; j < 8; j++) e += Math.abs(sigAt((b * 32 + j * 4) / 2048, ph));
+    // attribution: strongest early in the window for this class, plus per-sample scatter
+    const v = clamp((e / 4) * (1.1 - 0.75 * u) + 0.25 * rnd() * (1 - u), 0, 1);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(BW / NB * 0.8, 1, 0.1), barMats[Math.round(v * 6)]);
+    m.position.set(-BW / 2 + u * BW, 1.05, 0); g.add(m);
+    bars.push({ m, v });
+  }
+  boards.push({ g, bars });
+}
+
+// ------------------------------------------------------------ the three FSM panels: 10 classes x 64 positions
+const CLS = ["Normal", "Ball 7", "Ball 14", "Ball 21", "IR 7", "IR 14", "IR 21", "OR 7", "OR 14", "OR 21"];
+function fsmValue(variant, r, c) {
+  const u = c / 63;
+  if (variant === "signed") return 0.36;                                               // signed values cancel: flat
+  if (r === 0) return 0.03 * rnd();                                                    // Normal: almost nothing
+  if (r >= 7) return clamp(u < 0.25 ? 0.72 + 0.06 * (r - 7) + 0.18 * rnd() : 0.14 + 0.1 * rnd(), 0, 1);
+  const v = 0.1 + 0.08 * (r % 3) + 0.12 * rnd() * (r >= 4 ? 1.3 : 1);                  // Ball and IR: dim, little structure
+  return variant === "variance" ? clamp(v * 1.2 + 0.18 * rnd(), 0, 1) : clamp(v, 0, 1);
+}
+function panelTex(variant) {
+  return tex(64, 10, (g) => { for (let r = 0; r < 10; r++) for (let c = 0; c < 64; c++) px(g, c, r, col(heat(fsmValue(variant, r, c)))); });
+}
+function panel(variant, w, h) {
+  const t = panelTex(variant); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  const g = new THREE.Group();
+  box(g, w + 0.14, h + 0.14, 0.08, lam({ map: flat(0x2b2f36, 0.05) }), 0, 0, -0.06);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), basic({ map: t, transparent: true })); g.add(m);
+  g.userData.face = m; scene.add(g); return g;
+}
+const PH = 2.0;
+const pAbs = panel("absolute", 4.4, PH); pAbs.position.set(0, 1.55, 0.6);
+const pSig = panel("signed", 2.6, PH * 0.75); pSig.position.set(-4.4, 1.45, 0.2); pSig.rotation.y = 0.32;
+const pVar = panel("variance", 2.6, PH * 0.75); pVar.position.set(4.4, 1.45, 0.2); pVar.rotation.y = -0.32;
+const pB = panel("absolute", 4.4, PH); pB.position.copy(pAbs.position);      // second half for the split-half check
+// the averaged strip that grows out of the stack
+const stripT = tex(64, 1, (g) => { for (let c = 0; c < 64; c++) px(g, c, 0, col(heat(fsmValue("absolute", 9, c)))); });
+stripT.wrapS = stripT.wrapT = THREE.ClampToEdgeWrapping;
+const strip = new THREE.Mesh(new THREE.PlaneGeometry(BW, 0.28), basic({ map: stripT })); strip.position.set(0, 1.9, 0.5); scene.add(strip);
+
+// ------------------------------------------------------------ DOM text
+const tShap = tag("SHAP DeepExplainer: <b>2.048</b> nilai per sampel", "tag");
+const tStack = tag("50 sampel uji per kelas", "chip");
+const tAbs = tag("ABSOLUTE (utama)", "tag tag-panel");
+const tSig = tag("SIGNED", "tag tag-panel tag-dim");
+const tVar = tag("VARIANCE", "tag tag-panel tag-dim");
+const rowTags = CLS.map((c) => tag(c, "tag tag-row"));
+const tA = tag("belahan A", "tag tag-sm");
+const tB = tag("belahan B", "tag tag-sm");
+const tStab = tag("split-half stability <b>0,940</b>", "tag tag-big");
+const caps = captions([
+  { text: "SHAP menilai setiap titik raw signal", from: 0.4, to: 4.2 },
+  { text: "sampel satu kelas ditumpuk", from: 4.2, to: 7.8 },
+  { text: "rata-rata per kelas menjadi fault signature map", from: 7.8, to: 11.8 },
+  { text: "dua belahan data memberi peta yang hampir sama", from: 11.8, to: 16.1 },
+]);
+
+// ------------------------------------------------------------ camera
+const C = [
+  { t: 0.0, p: [0.2, 1.3, 4.4], l: [0.0, 0.9, 0] },
+  { t: 4.2, p: [0.8, 1.6, 5.0], l: [0.0, 1.0, -1.2] },
+  { t: 7.6, p: [4.2, 3.6, 5.6], l: [0.0, 0.8, -2.6] },
+  { t: 9.6, p: [0.0, 1.9, 9.0], l: [0.0, 1.35, 0.2] },
+  { t: 12.0, p: [0.0, 1.8, 8.4], l: [0.0, 1.3, 0.4] },
+  { t: 16.0, p: [0.0, 1.75, 8.0], l: [0.0, 1.3, 0.4] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const A = C[i], Bk = C[i + 1], k = smooth(A.t, Bk.t, t);
+  cp.set(...A.p).lerp(b3.set(...Bk.p), k); ct.set(...A.l).lerp(b3.set(...Bk.l), k);
+  camera.position.copy(cp); camera.position.y += 0.025 * Math.sin(t * 0.8); camera.lookAt(ct);
+}
+
+const wp = new THREE.Vector3();
+function setOpacity(group, o) { group.traverse((m) => { if (m.material) { m.material.transparent = true; m.material.opacity = o; } }); group.visible = o > 0.01; }
+function renderAt(t) {
+  cam(t);
+  // boards: first one grows its bars, the rest arrive one by one, then the stack fades
+  const fadeStack = 1 - smooth(8.4, 9.4, t);
+  boards.forEach((b, k) => {
+    const arrive = k === 0 ? 1 : ease(4.2 + (k - 1) * 0.38, 4.7 + (k - 1) * 0.38, t);
+    b.g.position.y = (1 - arrive) * 2.5;
+    b.g.visible = arrive > 0.01 && fadeStack > 0.01;
+    const grow = k === 0 ? ease(1.0, 3.0, t) : arrive;
+    for (const bar of b.bars) { const h = 0.02 + 0.85 * bar.v * grow; bar.m.scale.y = h; bar.m.position.y = 1.02 + h / 2; }
+  });
+  // averaged strip rises out of the stack, then becomes the OR 21 row of the map
+  const sOn = smooth(7.4, 8.2, t) * (1 - smooth(9.6, 10.2, t));
+  strip.visible = sOn > 0.01; strip.material.transparent = true; strip.material.opacity = sOn;
+  strip.position.y = lerp(1.0, 2.3, ease(7.4, 8.8, t));
+
+  const pIn = smooth(9.0, 10.0, t);
+  setOpacity(pAbs, pIn);
+  const side = pIn * (1 - smooth(11.6, 12.4, t));
+  setOpacity(pSig, side); setOpacity(pVar, side);
+  // split-half: the absolute map becomes two maps from two halves of the test data
+  const sp = ease(12.0, 13.4, t);
+  setOpacity(pB, t > 12.0 ? 1 : 0);
+  pAbs.position.x = -2.15 * sp; pB.position.x = 2.55 * sp;
+  pAbs.scale.setScalar(1 - 0.24 * sp); pB.scale.setScalar(1 - 0.24 * sp);
+
+  // tags
+  wp.set(0, 2.15, 0); tShap.at(camera, wp, t > 1.2 && t < 4.4, 0, -6);
+  wp.set(2.2, 1.95, -3.0); tStack.at(camera, wp, t > 5.4 && t < 8.2, 0, 0);
+  wp.set(pAbs.position.x, pAbs.position.y + PH / 2 + 0.12, 0.6); tAbs.at(camera, wp, t > 9.6 && t < 12.0, 0, -6);
+  wp.set(-4.4, 1.45 + PH * 0.375 + 0.12, 0.2); tSig.at(camera, wp, side > 0.5, 0, -6);
+  wp.set(4.4, 1.45 + PH * 0.375 + 0.12, 0.2); tVar.at(camera, wp, side > 0.5, 0, -6);
+  CLS.forEach((c, r) => {
+    const s = pAbs.scale.x;
+    wp.set(pAbs.position.x - 2.2 * s - 0.12, pAbs.position.y + (PH / 2 - (r + 0.5) * PH / 10) * s, 0.6);
+    rowTags[r].at(camera, wp, t > 9.8, 0, 0);
+  });
+  wp.set(pAbs.position.x, pAbs.position.y + PH / 2 * pAbs.scale.x + 0.1, 0.6); tA.at(camera, wp, t > 13.0, 0, -4);
+  wp.set(pB.position.x, pB.position.y + PH / 2 * pB.scale.x + 0.1, 0.6); tB.at(camera, wp, t > 13.0, 0, -4);
+  wp.set(0.2, 0.42, 0.6); tStab.at(camera, wp, t > 13.6, 0, 0); tStab.opacity(smooth(13.6, 14.2, t));
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  caps(t);
+}
+run(renderAt);
+</script>
+</div>
+</body></html>

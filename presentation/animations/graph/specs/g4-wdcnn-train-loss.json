@@ -1,0 +1,40 @@
+{
+ "label": "Train loss WDCNN pada CWRU",
+ "values": [
+  0.1001,
+  0.0507,
+  0.0236,
+  0.0077,
+  0.0038,
+  0.0035
+ ],
+ "ticks": [
+  [
+   0,
+   "epoch 10"
+  ],
+  [
+   1,
+   "epoch 20"
+  ],
+  [
+   2,
+   "epoch 30"
+  ],
+  [
+   3,
+   "epoch 40"
+  ],
+  [
+   4,
+   "epoch 50"
+  ],
+  [
+   5,
+   "epoch 60"
+  ]
+ ],
+ "xtitle": "nilai tiap 10 epoch; early stopping pada epoch 69, model terbaik pada epoch 54",
+ "decimals": 4,
+ "draw": 3.4
+}

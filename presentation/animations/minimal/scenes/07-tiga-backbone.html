@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="16">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Tiga backbone RUL</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Sources (code and run outputs, not the slide):
+   - Input window 64 x 36: PHM2012 run config window_length 64; 36 HI features (hi_scaler.json).
+   - Mamba-xLSTM-Net: research/Mamba-xLSTM/src/mxlstm/models/mamba_xlstm_net.py: linear projection, branch A xLSTM stack
+     (mLSTM, sLSTM, mLSTM), branch B bidirectional Mamba stack (2 blocks), GatedFusion (fusion.py), sigmoid head -> RUL 0..1.
+     n_params 898.481 (results/runs/20260515_174110_algorithm_comparison_phm2012_mamba_xlstm_net_s42/summary.json).
+   - N-BEATS-xLSTM-RUL: src/mxlstm/models/physics_nbeats_rul.py: mLSTM reads the window, then trend, wear and shock stacks;
+     output = trend + wear + shock + residual + bias, clamped to 0..1. n_params 457.672
+     (results/runs/20260611_104214_algorithm_comparison_xjtusy_nbeats_xlstm_rul_s42/summary.json).
+   - SparseGate-TCN-RUL: src/mxlstm/models/sparse_gate_tcn_core.py: SparseFeatureGate per feature, TCN blocks with
+     dilation 1, 2, 4, 8 (kernel 3), cross-feature attention, quantile head p05 / p50 / p95 (RUL = p50). n_params 249.192
+     (results/runs/20260611_110728_algorithm_comparison_xjtusy_sparse_gate_tcn_rul_s42/summary.json).
+   Illustrative only: component curve shapes, which gate lamps stay on, quantile positions, gate bar motion. */
+(function () {
+const { tl, el, g, text, draw, show, hide, pop, captions, clock, done, clamp, smooth, gsap } = M;
+const flows = [];                                  // dots that travel along a path
+function flow(path, parent, t0, t1, n, period, cls, rev) {
+  const dots = []; for (let i = 0; i < n; i++) dots.push(el('circle', { r: 8, class: cls || 'f-ink', opacity: 0 }, parent));
+  flows.push({ path, dots, t0, t1, n, period, rev });
+}
+function box(parent, x, y, w, h, label, cls) {
+  el('rect', { x, y, width: w, height: h, rx: 10, class: 's f-bg ' + (cls || '') }, parent);
+  if (label) text(x + w / 2, y + h / 2 + 10, label, 'ink', parent, 'middle');
+}
+function winIcon(parent, x, y, w, h) {             // small grid standing for the 64 x 36 window
+  el('rect', { x, y, width: w, height: h, class: 's f-bg' }, parent);
+  for (let i = 1; i < 6; i++) el('line', { x1: x + w * i / 6, y1: y, x2: x + w * i / 6, y2: y + h, class: 's thin' }, parent);
+  for (let i = 1; i < 4; i++) el('line', { x1: x, y1: y + h * i / 4, x2: x + w, y2: y + h * i / 4, class: 's thin' }, parent);
+}
+const line = (parent, d, cls) => el('path', { d, class: 's thin ' + (cls || '') }, parent);
+function stage(t0, t1) { const s = g({ opacity: 0 }); tl.to(s, { opacity: 1, duration: .45 }, t0); if (t1 < M.DUR) tl.to(s, { opacity: 0, duration: .35 }, t1 - .35); return s; }
+function header(parent, name, params) { text(140, 222, name, 'big', parent); text(140, 272, params, '', parent); }
+
+// ---------- 0: the same window enters three backbones
+const OV = stage(0.1, 3.8);
+winIcon(OV, 180, 420, 220, 200); text(290, 668, 'window 64 × 36', 'ink', OV, 'middle');
+const names = ['Mamba-xLSTM-Net', 'N-BEATS-xLSTM-RUL', 'SparseGate-TCN-RUL'];
+names.forEach((n, i) => {
+  const yc = 290 + i * 230;
+  const p = line(OV, `M400,520 C720,520 760,${yc} 1080,${yc}`); draw(p, .5 + i * .25, .9);
+  const b = g({}, OV); box(b, 1080, yc - 65, 560, 130, n); pop(b, 1.1 + i * .25);
+  flow(p, OV, 1.4 + i * .2, 3.8, 3, 1.5, 'f-gold');
+});
+
+// ---------- A: Mamba-xLSTM-Net
+const A = stage(3.8, 7.8);
+header(A, 'Mamba-xLSTM-Net', '≈ 898 ribu parameter');
+winIcon(A, 140, 470, 120, 100);
+box(A, 320, 485, 150, 70, 'linear'); line(A, 'M260,520 H320');
+const pa = line(A, 'M470,520 C520,520 520,390 580,390 H1150 C1230,390 1230,520 1290,520');
+const pb = line(A, 'M470,520 C520,520 520,670 580,670 H1150 C1230,670 1230,520 1290,520');
+flow(pa, A, 4.2, 7.8, 4, 2.4, 'f-ink');
+flow(pb, A, 4.2, 7.8, 3, 2.4, 'f-ink'); flow(pb, A, 4.2, 7.8, 3, 2.4, 'f-gold', true);
+['mLSTM', 'sLSTM', 'mLSTM'].forEach((n, i) => box(A, 600 + i * 190, 355, 160, 70, n));
+['Mamba', 'Mamba'].forEach((n, i) => box(A, 660 + i * 250, 635, 200, 70, n));
+text(865, 325, 'cabang xLSTM', '', A, 'middle'); text(865, 752, 'cabang Mamba, dibaca dua arah', '', A, 'middle');
+el('circle', { cx: 1350, cy: 520, r: 60, class: 's gold f-bg' }, A); text(1350, 530, 'gate', 'gold', A, 'middle');
+const po = line(A, 'M1410,520 H1540'); box(A, 1540, 485, 140, 70, 'RUL'); text(1610, 598, '0 sampai 1', 'sm', A, 'middle');
+// gate mix bar
+el('rect', { x: 1230, y: 640, width: 240, height: 22, rx: 4, class: 'f-ink' }, A);
+const mix = el('rect', { x: 1350, y: 640, width: 120, height: 22, rx: 4, class: 'f-gold' }, A);
+text(1230, 700, 'xLSTM', 'sm', A); text(1470, 700, 'Mamba', 'sm', A, 'end'); text(1350, 742, 'bobot gated fusion', '', A, 'middle');
+flow(po, A, 5.4, 7.8, 2, .9, 'f-gold');
+
+// ---------- B: N-BEATS-xLSTM-RUL
+const B = stage(7.8, 11.8);
+header(B, 'N-BEATS-xLSTM-RUL', '≈ 458 ribu parameter');
+winIcon(B, 140, 470, 120, 100); line(B, 'M260,520 H320'); box(B, 320, 485, 160, 70, 'mLSTM');
+const comp = [
+  ['trend', (u) => .75 - 1.3 * u * u],
+  ['wear', (u) => .55 * Math.sin(u * 22) * (.35 + .65 * u)],
+  ['shock', (u) => .9 * Math.exp(-((u - .7) ** 2) / .004) * Math.cos((u - .7) * 70)],
+];
+const curve = (f, x0, x1, yc, amp) => { let d = ''; for (let i = 0; i <= 120; i++) { const u = i / 120; d += (i ? 'L' : 'M') + (x0 + u * (x1 - x0)).toFixed(1) + ',' + (yc - amp * f(u)).toFixed(1); } return d; };
+comp.forEach(([n, f], i) => {
+  const yc = 370 + i * 170;
+  const pin = line(B, `M480,520 C540,520 540,${yc} 600,${yc}`); draw(pin, 8.2 + i * .15, .5);
+  box(B, 600, yc - 65, 460, 130); text(630, yc + 10, n, 'ink', B);
+  const c = el('path', { d: curve(f, 770, 1030, yc + (i ? 0 : 10), 42), class: 's ' + (i === 2 ? 'gold' : '') }, B); draw(c, 8.7 + i * .45, .8);
+  const pout = line(B, `M1060,${yc} C1130,${yc} 1130,540 1190,540`); draw(pout, 9.9 + i * .1, .5);
+  flow(pout, B, 10.3, 11.8, 2, .9, 'f-gold');
+});
+el('circle', { cx: 1240, cy: 540, r: 46, class: 's gold f-bg' }, B); el('path', { d: 'M1218,540 H1262 M1240,518 V562', class: 's gold' }, B);
+text(1250, 704, '+ residual, bias', 'sm', B, 'middle');
+line(B, 'M1286,540 H1360');
+el('path', { d: 'M1360,400 V680 H1760', class: 's thin' }, B); text(1380, 390, 'RUL', 'ink', B);
+const sum = el('path', { d: curve((u) => comp[0][1](u) + .35 * comp[1][1](u) - .45 * comp[2][1](u), 1380, 1740, 560, 100), class: 's' }, B); draw(sum, 10.5, 1.1);
+
+// ---------- C: SparseGate-TCN-RUL
+const C = stage(11.8, 16.5);
+header(C, 'SparseGate-TCN-RUL', '≈ 249 ribu parameter');
+const keep = new Set([1, 6, 9, 14, 17, 20, 25, 28, 31, 34]);
+for (let i = 0; i < 36; i++) {
+  const c = el('circle', { cx: 170 + (i % 6) * 46, cy: 420 + Math.floor(i / 6) * 46, r: 15, class: 'f-ink' }, C);
+  if (keep.has(i)) tl.to(c, { fill: '#B8923B', duration: .4 }, 12.7); else tl.to(c, { fill: '#E7E9EE', duration: .4 }, 12.5 + (i % 7) * .04);
+}
+text(285, 720, 'sparse gate', 'ink', C, 'middle'); text(285, 756, 'hanya sebagian dari', 'sm', C, 'middle'); text(285, 786, '36 feature diteruskan', 'sm', C, 'middle');
+line(C, 'M440,595 H575');
+// dilated causal convolutions: kernel 3, dilation 1, 2, 4, 8
+const NX = 31, TX = 600, DX = 26, LY = [760, 650, 540, 430, 320], DIL = [1, 2, 4, 8];
+for (let i = 0; i < NX; i++) el('circle', { cx: TX + i * DX, cy: LY[0], r: 6, class: 'f-mute' }, C);
+let act = [NX - 1];
+const levels = [];
+for (let L = 4; L >= 1; L--) {                       // from the output down, collect what each level needs
+  const d = DIL[L - 1], next = new Set(), segs = [];
+  act.forEach((i) => [0, 1, 2].forEach((k) => { const j = i - k * d; if (j >= 0) { next.add(j); segs.push([j, i]); } }));
+  levels[L] = { segs, nodes: act.slice() }; act = [...next];
+}
+for (let L = 1; L <= 4; L++) {
+  const at = 12.9 + (L - 1) * .6, gl = g({}, C);
+  levels[L].segs.forEach(([j, i]) => el('line', { x1: TX + j * DX, y1: LY[L - 1], x2: TX + i * DX, y2: LY[L], class: 's thin' }, gl));
+  levels[L].nodes.forEach((i) => el('circle', { cx: TX + i * DX, cy: LY[L], r: 8, class: L === 4 ? 'f-gold' : 'f-ink' }, gl));
+  text(TX - 30, LY[L] + 10, 'dilation ' + DIL[L - 1], L === 4 ? 'gold' : 'ink', gl, 'end');
+  show(gl, at, .35);
+}
+text(TX + (NX - 1) * DX / 2, 842, 'rekaman dalam window, yang terbaru di kanan', 'sm', C, 'middle');
+// reach bracket under the inputs grows with each level
+const reach = el('path', { class: 's gold', d: '' }, C);
+const RF = [1, 3, 7, 15, 31].map((n) => (n - 1) * DX);
+// attention + quantile head
+line(C, `M${TX + 30 * DX + 10},320 H1470`); box(C, 1470, 285, 170, 70, 'attention');
+line(C, 'M1640,320 H1690 V400');
+const Q = g({}, C);
+el('line', { x1: 1690, y1: 400, x2: 1690, y2: 700, class: 's thin' }, Q);
+[['P95', 450, ''], ['P50 = RUL', 550, 'gold'], ['P5', 650, '']].forEach(([n, y, c]) => { el('line', { x1: 1670, y1: y, x2: 1710, y2: y, class: 's ' + c }, Q); text(1660, y + 10, n, c || 'ink', Q, 'end'); });
+show(Q, 15.0);
+
+clock((t) => {
+  flows.forEach((f) => {
+    const L = f.path.getTotalLength();
+    f.dots.forEach((d, i) => {
+      let u = (((t - f.t0) / f.period + i / f.n) % 1 + 1) % 1; if (f.rev) u = 1 - u;
+      const on = t > f.t0 && t < f.t1 && (t - f.t0) / f.period + i / f.n >= 1 ? 1 : 0;
+      const p = f.path.getPointAtLength(u * L);
+      d.setAttribute('cx', p.x); d.setAttribute('cy', p.y); d.setAttribute('opacity', on * Math.min(1, u * 8, (1 - u) * 8));
+    });
+  });
+  mix.setAttribute('x', 1350 + 34 * Math.sin(t * 2.1)); mix.setAttribute('width', 120 - 34 * Math.sin(t * 2.1));
+  const k = clamp((t - 12.9) / .6, 0, 4), k0 = Math.floor(k), w = RF[k0] + (RF[Math.min(4, k0 + 1)] - RF[k0]) * smooth(k - k0);
+  const xr = TX + (NX - 1) * DX;
+  reach.setAttribute('d', t > 12.8 ? `M${xr - w - 6},784 v14 H${xr + 6} v-14` : '');
+});
+captions([
+  [0.3, 3.8, 'Window yang sama masuk ke tiga backbone'],
+  [3.8, 7.8, 'Dua cabang disatukan oleh gated fusion'],
+  [7.8, 11.8, 'Trend, wear, dan shock dijumlahkan menjadi RUL'],
+  [11.8, 16, 'Dilation melebar, TCN melihat makin jauh ke belakang'],
+]);
+done();
+})();
+</script>
+</div></body></html>

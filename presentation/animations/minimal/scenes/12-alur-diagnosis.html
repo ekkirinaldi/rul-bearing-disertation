@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="17">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Alur diagnosis: dari rekaman CWRU ke Fault Signature Map</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* How CWRU data is fed to the model and turned into an explanation.
+   Source: research/notebooks/Journal1_Fault Signature Maps.ipynb, Methodology steps 1-8:
+   2.048-point non-overlapping segments; StandardScaler fitted on training data only; WDCNN, 10 classes;
+   SHAP DeepExplainer with a stratified background of 300 samples (30 per class) and 50 test samples per class;
+   one SHAP value per signal point; per-class mean -> Fault Signature Map (ten rows).
+   All signal shapes, bar heights and heat values are illustrative. */
+(function () {
+const { tl, el, g, text, draw, show, pop, captions, done, rnd, gsap } = M;
+const INK = '#16284B';
+function box(x, y, w, h, at) { const b = g(); el('rect', { x, y: y - h / 2, width: w, height: h, rx: 14, class: 's f-bg' }, b); pop(b, at); return b; }
+function label(b, cx, y, main, sub, sub2) { text(cx, y, main, 'ink', b, 'middle'); if (sub) text(cx, y + 34, sub, 'sm', b, 'middle'); if (sub2) text(cx, y + 64, sub2, 'sm', b, 'middle'); }
+const link = (x1, y1, x2, y2, at) => draw(el('line', { x1, y1, x2, y2, class: 's thin' }), at, .35);
+const trace = (x, w, y, amp, n, f, parent, cls) => { let d = ''; for (let i = 0; i <= n; i++) { const u = i / n, k = (u * f) % 1; d += (i ? 'L' : 'M') + (x + u * w).toFixed(1) + ',' + (y - amp * Math.exp(-k * 6) * Math.sin(k * 44) + (rnd() - .5) * amp * .16).toFixed(1); } return el('path', { d, class: cls || 's thin' }, parent); };
+// ---------------- row 1: prediction ----------------
+const Y1 = 330, W = 250, H = 160, X = [150, 475, 800, 1125, 1450], T = [0.5, 1.5, 2.5, 3.8, 5.0];
+text(150, Y1 - H / 2 - 28, 'prediksi', 'gold'); show(M.svg.lastChild, 0.3);
+const b = X.map((x, i) => { if (i) link(X[i - 1] + W, Y1, x, Y1, T[i] - .35); return box(x, Y1, W, H, T[i]); });
+const ly = Y1 + H / 2 + 44;
+trace(X[0] + 18, W - 36, Y1, 40, 150, 6.5, b[0]); label(b[0], X[0] + W / 2, ly, 'satu rekaman', '48 kHz');
+// the segment: a gold frame on the recording, then the same piece enlarged
+const fr = el('rect', { x: X[0] + 92, y: Y1 - 56, width: 34, height: 112, rx: 4, class: 's thin gold', opacity: 0 }); tl.to(fr, { opacity: 1, duration: .3 }, 1.1);
+trace(X[1] + 24, W - 48, Y1, 52, 110, 2.4, b[1]); label(b[1], X[1] + W / 2, ly, 'satu segmen', '2.048 titik');
+el('line', { x1: X[2] + 20, y1: Y1, x2: X[2] + W - 20, y2: Y1, class: 'grid' }, b[2]);
+const nt = trace(X[2] + 24, W - 48, Y1 + 34, 24, 110, 2.4, b[2]);                   // off-centre and small, then centred and scaled
+gsap.set(nt, { transformOrigin: '50% 50%' }); tl.to(nt, { y: -34, scaleY: 1.9, duration: .7, ease: 'power2.inOut' }, 3.0);
+label(b[2], X[2] + W / 2, ly, 'normalisasi', 'StandardScaler,', 'dihitung dari data latih');
+[112, 90, 68, 48, 30].forEach((h, i) => { const r = el('rect', { x: X[3] + 40 + i * 37, y: Y1 - h / 2, width: 24, height: h, rx: 4, class: 's thin' }, b[3]); tl.fromTo(r, { opacity: .15 }, { opacity: 1, duration: .25 }, 4.2 + i * .13); });
+label(b[3], X[3] + W / 2, ly, 'WDCNN');
+const WIN = 7, dh = [14, 20, 12, 16, 10, 18, 14, 100, 22, 12];
+dh.forEach((h, i) => { const r = el('rect', { x: X[4] + 27 + i * 20, y: Y1 + 56 - 12, width: 13, height: 12, class: i == WIN ? 'f-gold' : 'f-mute' }, b[4]); tl.to(r, { attr: { y: Y1 + 56 - h, height: h }, duration: .6, ease: 'power2.out' }, 5.5); });
+label(b[4], X[4] + W / 2, ly, 'satu dari sepuluh kelas');
+// ---------------- row 2: explanation ----------------
+const Y2 = 700, W2 = 420, H2 = 200, X2 = [150, 720, 1290], T2 = [7.6, 10.4, 13.2];
+const ex = text(150, Y2 - H2 / 2 - 28, 'penjelasan', 'gold'); show(ex, 7.2);
+show(el('path', { d: `M${X[4] + W / 2},${Y1 + H / 2 + 62} V${Y2 - H2 / 2 - 60} H${X2[0] + W2 / 2 + 170} V${Y2 - H2 / 2}`, class: 's thin dash' }), 6.8, .5);
+const c = X2.map((x, i) => { if (i) link(X2[i - 1] + W2, Y2, x, Y2, T2[i] - .35); return box(x, Y2, W2, H2, T2[i]); });
+const ly2 = Y2 + H2 / 2 + 44;
+// SHAP: one bar per point of the segment
+trace(X2[0] + 30, W2 - 60, Y2 - 40, 34, 140, 2.4, c[0]);
+for (let i = 0; i < 60; i++) { const u = i / 60, k = (u * 2.4) % 1, h = 4 + 56 * Math.exp(-k * 5) * (.5 + .5 * rnd()); const r = el('rect', { x: X2[0] + 30 + u * (W2 - 60), y: Y2 + 78, width: 4, height: 0, class: h > 30 ? 'f-gold' : 'f-mute' }, c[0]); tl.to(r, { attr: { y: Y2 + 78 - h, height: h }, duration: .5, ease: 'power2.out' }, 8.1 + u * .9); }
+label(c[0], X2[0] + W2 / 2, ly2, 'SHAP DeepExplainer', 'satu nilai per titik', '300 sampel background, 30 per kelas');
+// averaging: sample strips collapse into one row
+const NS = 6, strips = [];
+for (let s = 0; s < NS; s++) { const sg = g({}, c[1]); for (let i = 0; i < 36; i++) { const k = ((i / 36) * 2.4) % 1; el('rect', { x: X2[1] + 30 + i * 10, y: Y2 - 78 + s * 27, width: 9, height: 20, fill: INK, opacity: Math.min(1, .08 + .9 * Math.exp(-k * 5) * (.4 + .6 * rnd())) }, sg); } gsap.set(sg, { opacity: 0, x: -30 }); tl.to(sg, { opacity: 1, x: 0, duration: .3 }, 10.8 + s * .12); strips.push(sg); }
+strips.forEach((sg, s) => tl.to(sg, { y: -(s * 27) + 68, duration: .6, ease: 'power2.inOut' }, 12.0));
+label(c[1], X2[1] + W2 / 2, ly2, 'rata-rata per kelas', '50 sampel uji per kelas');
+// the map: ten rows, the averaged row highlighted
+for (let r = 0; r < 10; r++) { const rg = g({}, c[2]); const ph = rnd(); for (let i = 0; i < 36; i++) { const k = ((i / 36) * (1.6 + r * .25) + ph) % 1; el('rect', { x: X2[2] + 30 + i * 10, y: Y2 - 84 + r * 17, width: 9, height: 13, fill: r == WIN ? '#B8923B' : INK, opacity: Math.min(1, .08 + .9 * Math.exp(-k * 5)) }, rg); } gsap.set(rg, { opacity: 0, x: 24 }); tl.to(rg, { opacity: 1, x: 0, duration: .3 }, 13.6 + r * .14); }
+label(c[2], X2[2] + W2 / 2, ly2, 'Fault Signature Map', 'sepuluh baris, satu per kelas');
+// ---------------- the packet ----------------
+const p = el('circle', { cx: X[0] - 30, cy: Y1, r: 13, class: 'f-ink', opacity: 0 });
+tl.to(p, { opacity: 1, duration: .2 }, 0.4);
+X.forEach((x, i) => tl.to(p, { attr: { cx: x + W }, duration: .6, ease: 'power1.inOut' }, T[i] + .25));
+tl.to(p, { attr: { cx: X2[0], cy: Y2 }, duration: .7, ease: 'power1.inOut' }, 6.9);
+X2.forEach((x, i) => tl.to(p, { attr: { cx: x + W2 }, duration: .7, ease: 'power1.inOut' }, T2[i] + 1.9));
+captions([
+  [0.3, 3.7, 'Rekaman dipotong menjadi segmen, lalu dinormalisasi'],
+  [3.7, 7.0, 'WDCNN memilih satu dari sepuluh kelas'],
+  [7.0, 10.3, 'SHAP menilai peran setiap titik pada keputusan itu'],
+  [10.3, 13.1, 'Nilai SHAP sampel satu kelas dirata-rata'],
+  [13.1, 17, 'Sepuluh baris membentuk Fault Signature Map'],
+]);
+done();
+})();
+</script>
+</div></body></html>

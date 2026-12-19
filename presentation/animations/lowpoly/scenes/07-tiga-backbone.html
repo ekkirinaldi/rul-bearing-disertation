@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="16">
+<!-- Slide "Model Prognosis: Tiga Backbone RUL" (part 2): the same HI window enters three backbones.
+     Facts (code and run outputs, not slides):
+     - Mamba-xLSTM-Net: research/Mamba-xLSTM/src/mxlstm/models/mamba_xlstm_net.py docstring and config:
+       Linear projection F -> d_model (d_model 128), branch A xLSTM stack (mLSTM, sLSTM, mLSTM; xlstm_blocks 3, slstm_positions [1]),
+       branch B bidirectional Mamba-3 stack (mamba_blocks 2, mamba_bidirectional true), fusion: gated
+       (src/mxlstm/models/fusion.py GatedFusion: g = sigmoid(W [h_a, h_b])), sigmoid head -> RUL in [0, 1].
+       n_params 898481: results/runs/20260515_174110_algorithm_comparison_phm2012_mamba_xlstm_net_s42/summary.json.
+     - N-BEATS-xLSTM-RUL: src/mxlstm/models/physics_nbeats_rul.py (NBeatsXLSTMRUL): mLSTM blocks read the window,
+       then trend, wear, shock stacks; raw = trend + wear + shock + residual + bias, clamped to [0, 1].
+       Wear basis = bearing characteristic frequencies, shock basis = Gabor (physics_nbeats_core imports).
+       n_params 457672: results/runs/20260611_104214_algorithm_comparison_xjtusy_nbeats_xlstm_rul_s42/summary.json
+       (the slide's "459 ribu" does not match this file).
+     - SparseGate-TCN-RUL: src/mxlstm/models/sparse_gate_tcn_core.py: SparseFeatureGate (sigmoid, per feature),
+       TCN blocks with dilation 2^i over tcn_channels [64, 64, 128, 128] -> 1, 2, 4, 8, kernel 3,
+       cross-feature attention, quantile head p05 / p50 / p95 (rul = p50).
+       n_params 249192: results/runs/20260611_110728_algorithm_comparison_xjtusy_sparse_gate_tcn_rul_s42/summary.json.
+     - Input 64 x 36: PHM2012 run config window_length 64, 36 HI features (hi_scaler.json). Heatmap = real HI window of
+       PHM2012 bearing 1_3, acquisitions 2.087-2.150 (see 06-health-indicator.html). -->
+<link rel="stylesheet" href="lib/style.css">
+<style>
+.tag-white{color:#fff}
+.tag-small{font-size:30px}
+.tag-name{font-size:46px;color:#fff}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, cyl, sphere, ribbon, setRibbon,
+         smooth, ease, lerp, clamp, sign, captions, tag, run } from "./lib/ps1.js";
+
+const WIN = ["545877772010120011dca5aa99e4644e4137", "545887772020120011ca969988d4745c4126", "545877772020120011cb959a99d4644c4127", "545977662020120011ba869989c5755b3127", "544967662010120011aba4acbcb4745a3126", "5449676620201200119a95ababa585593125", "544966552010120011bb959baab4745a3138", "544956552010120011cc859b9ad4644c415f", "544957552010130011cc959caac4544c515f", "545868663010130011dd94acaad3434e616f", "545778663010130011cd94acaac3433e615f", "656779773000031011cda3adbbb2423d625f", "656689883000031011bc94acaaa3534c515f", "65769a883000031011bc94bcaa93433b514d", "6693abaa3000031011cd94acaab3333d515f", "66849c993000041011bdb2cdbba3434c514f", "66949c994000041011acb3ccbb93534a414e", "65849b993000031011acc2dedd946459414c", "65849b993000031011adf0ffee846449413d", "77d0bdcc4000041011bee1eeed93534a413e", "66c1acbb4000041011acd2ddcc846459413c", "66b29baa30000410119bb3bcbb857558413b", "65a39b9930100310118aa5aaaa768667312a", "65948a8930101310118ad3dcdd658567312a", "66a29baa301013101179c4cbcc6686763129", "65a38b99301013101168b5baba5797753128", "65949b99301013101168a6a9aa57a7852127", "65949a99301013101157b6b8a947a7842117", "65949a99301013101168a5b9a95696774128", "65859a99301013101179a5b9995585664128", "6694abaa30100410119aa5a898757569614e", "6693abaa30101410119a95a898846459615e", "65949b99301013101189869887757568514d", "65849a9930101310118997b787668677514b", "65939b9930101310119a87a78795656a725e", "65849b9930101310119ab5baaa856569614c", "6593aaaa3010131011abb4cdcd856568614c", "66b2bebc40101410119aa5bbbc857567514b", "66c2becc40101410118996cabb768677513a", "66c2cecc40100410118aa5dbcc6575676139", "77e0dfee401004101179b4ebdd6585665138", "78f0ffff50100520118ac4eddd6575666139", "78f0ffff40100520118bc3eddd6464576139", "8bf0ffff60000520118bd3feee6575576138", "8af0ffff60000510118cd2ffff6464565137", "8af0ffff60000510119cc2efff6454475138", "8af0ffff6000052011adc2efff735347613a", "8af0ffff6000052011aec2efff834338613a", "8af0ffff6000051011aed1efff7343375139", "89f0ffff50000510119cb3dfef7353475128", "79f0efff50000510118bc3dede6363464127", "78f0efff5000051011acb3cdcd8353375139", "78f0ffff5000052011bda3cecd9242395139", "79f0ffff5000051011adf1feef8242385139", "89f0ffff5000051011aef0ffff8252385138", "78f0ffff5000051011bef0feff9242286139", "78f0ffff5000051011aef0ffff8252286138", "78e0efff5000051011aef0ffff8242285139", "88f0ffff5000051011bff0ffff9141286139", "78e0efef5000051011bff0ffff8141287139", "78e0ffff5000051011bff0ffff814118613a", "78f0ffff4000051011cff0ffff914119813a", "78e0feff4000051011cff0ffff91311a813a", "77d1eeee4000041011dff0ffffb1211c815f"];
+
+reseed(898);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 12, far: 34, fov: 40 });
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.4); key.position.set(-3, 5, 6); scene.add(key);
+
+const T = {
+  floor: flat(0x4a4f57, 0.08, 32),
+  wall: tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x2c3444, 0.07); for (let x = 0; x < 32; x += 8) for (let y = 0; y < 32; y++) px(g, x, y, col(0x222938)); }),
+  dark: flat(0x2b2f36, 0.08), grey: flat(0x6c727c, 0.06),
+};
+T.floor.repeat.set(12, 6); T.wall.repeat.set(10, 3);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 16), lam({ map: T.floor })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.75; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 10), lam({ map: T.wall })); wall.position.set(0, 2.5, -3.2); scene.add(wall);
+
+const PAL = [0x101a2e, 0x13243f, 0x162f4f, 0x1a3b5e, 0x1d486a, 0x205674, 0x24647b, 0x2b7480, 0x3a8581, 0x52967c, 0x70a674, 0x93b56a, 0xb8c25e, 0xdcc952, 0xf2b84a, 0xff9a3a];
+const winTex = tex(64, 37, (gg) => {
+  px(gg, 0, 0, col(0x000000), 64, 37);
+  for (let c = 0; c < 64; c++) for (let r = 0; r < 36; r++) px(gg, c, r + (r >= 18 ? 1 : 0), col(PAL[parseInt(WIN[c][r], 16)]));
+});
+winTex.wrapS = winTex.wrapT = THREE.ClampToEdgeWrapping;
+function slab(parent, w, h) {
+  const gp = new THREE.Group(); parent.add(gp);
+  box(gp, w + 0.08, h + 0.08, 0.05, basic({ color: 0xfff21a }), 0, 0, -0.03);
+  gp.add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), basic({ map: winTex })));
+  return gp;
+}
+
+// ------------------------------------------------------------ three stations on low platforms
+const SX = [-4.4, 0, 4.4];
+const mPlat = lam({ map: T.grey });
+const mBlk = (c) => lam({ color: c });
+const st = SX.map((x) => {
+  const g = new THREE.Group(); g.position.set(x, 0, 0); scene.add(g);
+  box(g, 3.9, 0.3, 1.6, mPlat, 0, -1.45, 0);
+  box(g, 3.9, 2.6, 0.12, lam({ map: T.dark }), 0, 0.0, -0.45);     // back board
+  return g;
+});
+const line = (parent, pts, w, c) => ribbon(parent, pts.map(([x, y]) => ({ x, y, z: 0.04 })), w, basic({ color: c }));
+function label(parent, text, x, y, h = 0.15, fg = 0xffffff, bg = 0x101522) {
+  const s = sign(text, { fg, bg, height: h }); s.position.set(x, y, 0.13); parent.add(s); return s;
+}
+
+// --- A: Mamba-xLSTM-Net
+const A = st[0];
+const inA = slab(A, 0.5, 0.36); inA.position.set(-1.55, 0, 0.05);
+const proj = box(A, 0.28, 0.9, 0.2, mBlk(0x8a95a8), -0.95, 0, 0); label(A, "LINEAR", -0.95, -0.58, 0.1);
+const xl = [["MLSTM", 0x5bd1ff], ["SLSTM", 0x3aa0d8], ["MLSTM", 0x5bd1ff]].map(([n, c], i) => { const b = box(A, 0.42, 0.34, 0.2, mBlk(c), -0.35 + i * 0.5, 0.55, 0); label(A, n, -0.35 + i * 0.5, 0.55, 0.14, 0x101522, c); return b; });
+const mb = [0, 1].map((i) => { const b = box(A, 0.62, 0.34, 0.2, mBlk(0x7dffa8), -0.25 + i * 0.72, -0.55, 0); label(A, "MAMBA", -0.25 + i * 0.72, -0.55, 0.14, 0x101522, 0x7dffa8); return b; });
+label(A, "XLSTM", -0.1, 0.92, 0.14, 0x5bd1ff); label(A, "MAMBA DUA ARAH", 0.14, -0.92, 0.14, 0x7dffa8);
+const gate = new THREE.Group(); gate.position.set(1.05, 0, 0); A.add(gate);
+box(gate, 0.36, 1.0, 0.22, mBlk(0x3b4352), 0, 0, -0.02);
+const gateBar = box(gate, 0.22, 0.8, 0.05, basic({ color: 0xfff21a }), 0, 0, 0.12);
+label(A, "GATE", 1.05, 0.66, 0.14, 0xfff21a);
+const outA = box(A, 0.26, 0.26, 0.2, basic({ color: 0xff9a3a }), 1.6, 0, 0); label(A, "RUL", 1.6, -0.3, 0.14, 0xff9a3a);
+line(A, [[-1.28, 0], [-1.09, 0]], 0.03, 0x8a95a8);
+line(A, [[-0.81, 0.2], [-0.6, 0.55]], 0.03, 0x5bd1ff); line(A, [[-0.81, -0.2], [-0.6, -0.55]], 0.03, 0x7dffa8);
+line(A, [[0.65, 0.55], [0.9, 0.2]], 0.03, 0x5bd1ff); line(A, [[0.7, -0.55], [0.9, -0.2]], 0.03, 0x7dffa8);
+line(A, [[1.24, 0], [1.46, 0]], 0.03, 0xff9a3a);
+const pulses = [];
+const pulse = (parent, c) => { const m = box(parent, 0.08, 0.08, 0.08, basic({ color: c }), 0, 0, 0.14); pulses.push(m); return m; };
+const pA1 = pulse(A, 0xffffff), pA2 = pulse(A, 0xffffff), pA3 = pulse(A, 0xffffff);
+
+// --- B: N-BEATS-xLSTM-RUL
+const B = st[1];
+const inB = slab(B, 0.5, 0.36); inB.position.set(-1.55, 0.35, 0.05);
+box(B, 0.3, 0.5, 0.2, mBlk(0x5bd1ff), -1.0, 0.35, 0); label(B, "MLSTM", -1.0, 0.0, 0.14, 0x5bd1ff);
+const parts = [["TREND", 0x7dffa8], ["WEAR", 0x5bd1ff], ["SHOCK", 0xff9a3a]];
+const nbBlk = parts.map(([n, c], i) => { const x = -0.4 + i * 0.75; const b = box(B, 0.58, 0.32, 0.2, mBlk(c), x, 0.35, 0); label(B, n, x, 0.35, 0.14, 0x101522, c); return b; });
+line(B, [[-1.28, 0.35], [-1.15, 0.35]], 0.03, 0x8a95a8); line(B, [[-0.85, 0.35], [-0.69, 0.35]], 0.03, 0x8a95a8);
+line(B, [[-0.11, 0.35], [0.06, 0.35]], 0.03, 0x8a95a8); line(B, [[0.64, 0.35], [0.81, 0.35]], 0.03, 0x8a95a8);
+// each block's contribution as a small curve below it, then they stack into the sum
+const NC = 24;
+const curveOf = (i, k) => i === 0 ? 0.62 - 0.5 * k * k : i === 1 ? 0.08 * Math.sin(k * 14) - 0.06 * k : (Math.abs(k - 0.72) < 0.04 ? -0.18 : 0) + (Math.abs(k - 0.4) < 0.04 ? -0.1 : 0);
+const nbCurve = parts.map(([, c], i) => ribbon(B, Array.from({ length: NC }, () => ({ x: 0, y: 0, z: 0.05 })), 0.035, basic({ color: c })));
+const cpts = Array.from({ length: NC }, () => ({ x: 0, y: 0, z: 0.05 }));
+const plus = new THREE.Group(); plus.position.set(1.4, -0.55, 0); B.add(plus);
+box(plus, 0.36, 0.36, 0.2, mBlk(0x3b4352), 0, 0, 0);
+box(plus, 0.22, 0.05, 0.05, basic({ color: 0xffffff }), 0, 0, 0.12); box(plus, 0.05, 0.22, 0.05, basic({ color: 0xffffff }), 0, 0, 0.12);
+const sumCurve = ribbon(B, Array.from({ length: NC }, () => ({ x: 0, y: 0, z: 0.05 })), 0.04, basic({ color: 0xfff21a }));
+label(B, "RUL", 1.4, -0.95, 0.14, 0xfff21a);
+
+// --- C: SparseGate-TCN-RUL
+const Cs = st[2];
+const inC = slab(Cs, 0.5, 0.36); inC.position.set(-1.55, 0.55, 0.05);
+const lamps = [];
+const gateGrp = new THREE.Group(); gateGrp.position.set(-1.55, -0.35, 0); Cs.add(gateGrp);
+const litMat = basic({ color: 0xfff21a }), dimMat = basic({ color: 0x3b3a22 });
+for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) lamps.push(box(gateGrp, 0.08, 0.08, 0.05, litMat, -0.25 + c * 0.1, 0.25 - r * 0.1, 0.08));
+const openSet = new Set([0, 2, 7, 9, 13, 18, 20, 26, 31, 33]);   // illustrative: which features stay open
+label(Cs, "SPARSE GATE", -1.55, -0.78, 0.14, 0xfff21a);
+// dilation tree: 4 levels, 16 time steps, receptive path to the last step
+const NT = 16, X0 = -0.95, DX = 0.135, LV = [-0.75, -0.35, 0.05, 0.45, 0.85];
+const nodeOff = basic({ color: 0x4a5366 }), nodeOn = basic({ color: 0x5bd1ff }), nodeOut = basic({ color: 0xfff21a });
+const node = (lv, i) => box(Cs, 0.06, 0.06, 0.04, nodeOff, X0 + i * DX, LV[lv], 0.06);
+const nodes = [];
+for (let lv = 0; lv < 5; lv++) for (let i = 0; i < NT; i++) nodes.push({ lv, i, m: node(lv, i) });
+// edges of the receptive field of the last output: at level l (dilation 2^l), i connects to i and i - 2^l
+const edges = []; const want = new Set([`4:${NT - 1}`]);
+for (let lv = 4; lv >= 1; lv--) {
+  const d = 2 ** (lv - 1);
+  for (const k of [...want].filter((s) => s.startsWith(lv + ":"))) {
+    const i = +k.split(":")[1];
+    for (const j of [i, i - d]) if (j >= 0) { edges.push({ lv, a: [X0 + j * DX, LV[lv - 1]], b: [X0 + i * DX, LV[lv]], j }); want.add(`${lv - 1}:${j}`); }
+  }
+}
+const edgeMesh = edges.map((e) => line(Cs, [e.a, e.b], 0.022, 0x5bd1ff));
+const dl = [1, 2, 4, 8].map((d, i) => label(Cs, "D=" + d, 1.25, (LV[i] + LV[i + 1]) / 2, 0.14, 0x5bd1ff));
+const qBand = new THREE.Group(); qBand.position.set(1.6, 0.85, 0); Cs.add(qBand);
+const qb = [["P5", 0.25], ["P50", 0.38], ["P95", 0.52]].map(([n, h], i) => { const b = box(qBand, 0.12, h, 0.12, basic({ color: i === 1 ? 0xfff21a : 0xff9a3a }), -0.17 + i * 0.17, -h / 2 - 0.2, 0); return b; });
+label(Cs, "P5 P50 P95", 1.6, 1.0, 0.12, 0xff9a3a);
+
+// station names (in world, short uppercase)
+const nameSigns = [["MAMBA-XLSTM-NET", 0], ["N-BEATS-XLSTM-RUL", 1], ["SPARSEGATE-TCN-RUL", 2]].map(([n, i]) => { const s = sign(n, { fg: 0x101522, bg: 0xfff21a, height: 0.22 }); s.position.set(0, 1.55, -0.3); st[i].add(s); return s; });
+
+// the shared input slab: one copy flies to each station
+const master = slab(scene, 1.0, 0.72);
+const flyers = [0, 1, 2].map(() => slab(scene, 0.5, 0.36));
+const INS = [inA, inB, inC]; INS.forEach((s) => (s.visible = false));
+
+// ------------------------------------------------------------ text
+const tIn = tag("window 64 &times; 36", "tag tag-big");
+const tNames = ["Mamba-xLSTM-Net", "N-BEATS-xLSTM-RUL", "SparseGate-TCN-RUL"].map((n) => tag(n, "tag tag-white tag-small"));
+const tPA = tag("&asymp; 898 ribu parameter", "tag tag-white tag-small");
+const tPB = tag("&asymp; 458 ribu parameter", "tag tag-white tag-small");
+const tPC = tag("&asymp; 249 ribu parameter", "tag tag-white tag-small");
+const tGate = tag("gated fusion", "tag");
+const tSum = tag("trend + wear + shock", "tag");
+const tDil = tag("dilation 1, 2, 4, 8", "tag");
+const caps = captions([
+  { text: "window yang sama masuk ke tiga backbone", from: 0.4, to: 4.2 },
+  { text: "dua cabang disatukan oleh gated fusion", from: 4.2, to: 8.0 },
+  { text: "trend, wear, dan shock dijumlahkan jadi RUL", from: 8.0, to: 11.8 },
+  { text: "dilation melebar, TCN melihat jauh ke belakang", from: 11.8, to: 16.1 },
+]);
+
+// ------------------------------------------------------------ camera
+const C = [
+  { t: 0.0, p: [0, 0.9, 12.4], l: [0, -0.1, 0] },
+  { t: 3.4, p: [0, 0.85, 12.0], l: [0, -0.1, 0] },
+  { t: 4.6, p: [-4.4, 0.25, 5.3], l: [-4.4, -0.15, 0] },
+  { t: 7.6, p: [-4.3, 0.2, 5.1], l: [-4.35, -0.15, 0] },
+  { t: 8.6, p: [0, 0.25, 5.3], l: [0, -0.15, 0] },
+  { t: 11.4, p: [0.1, 0.2, 5.1], l: [0.05, -0.15, 0] },
+  { t: 12.4, p: [4.4, 0.25, 5.3], l: [4.4, -0.15, 0] },
+  { t: 16.0, p: [4.3, 0.2, 5.0], l: [4.35, -0.15, 0] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const P = C[i], Q = C[i + 1], k = smooth(P.t, Q.t, t);
+  cp.set(...P.p).lerp(b3.set(...Q.p), k); ct.set(...P.l).lerp(a3.set(...Q.l), k);
+  camera.position.copy(cp); camera.position.y += 0.025 * Math.sin(t * 0.9); camera.lookAt(ct);
+}
+const along = (pts, k) => {                    // point at fraction k along a polyline
+  const L = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); L.push(d); tot += d; }
+  let s = clamp(k, 0, 1) * tot; for (let i = 1; i < pts.length; i++) { if (s <= L[i - 1]) { const f = s / L[i - 1]; return [lerp(pts[i - 1][0], pts[i][0], f), lerp(pts[i - 1][1], pts[i][1], f)]; } s -= L[i - 1]; }
+  return pts[pts.length - 1];
+};
+const PATH_X = [[-1.3, 0], [-0.95, 0], [-0.6, 0.55], [0.65, 0.55], [1.05, 0], [1.6, 0]];
+const PATH_M = [[-1.3, 0], [-0.95, 0], [-0.6, -0.55], [0.7, -0.55], [1.05, 0], [1.6, 0]];
+const wp = new THREE.Vector3(), tmp = new THREE.Vector3();
+
+function renderAt(t) {
+  cam(t);
+  // input split
+  master.position.set(0, 2.15 + 0.04 * Math.sin(t * 2), 1.2); master.visible = t < 2.6;
+  master.scale.setScalar(1 - 0.15 * smooth(1.8, 2.6, t));
+  flyers.forEach((f, i) => {
+    const k = ease(1.6 + i * 0.25, 3.0 + i * 0.25, t);
+    INS[i].getWorldPosition(tmp);
+    f.position.set(lerp(0, tmp.x, k), lerp(2.15, tmp.y, k) + 0.4 * Math.sin(Math.PI * k), lerp(1.2, tmp.z, k));
+    f.visible = t > 1.6 && k < 1; INS[i].visible = k >= 1;
+  });
+  st.forEach((g, i) => { g.localToWorld(tmp.set(0, -1.75, 0.9)); tNames[i].at(camera, tmp, t < 3.3, 0, 40); });
+  master.getWorldPosition(wp); wp.y += 0.45; tIn.at(camera, wp, t > 0.5 && t < 2.6, 0, -6);
+
+  // A: pulses travel through both branches; the gate bar breathes (g in [0, 1])
+  const ka = ((t - 4.4) * 0.45) % 1, on = t > 4.4;
+  const [x1, y1] = along(PATH_X, ka), [x2, y2] = along(PATH_M, ka), [x3, y3] = along(PATH_M.slice().reverse().slice(2, 4), (ka * 1.6) % 1);
+  pA1.position.set(x1, y1, 0.14); pA2.position.set(x2, y2, 0.14); pA3.position.set(x3, y3, 0.14);   // pA3: the backward Mamba pass
+  pA1.visible = pA2.visible = pA3.visible = on;
+  const g = 0.55 + 0.3 * Math.sin(t * 2.2);
+  gateBar.scale.y = g; gateBar.position.y = -0.4 + 0.4 * g;
+  outA.scale.setScalar(on ? 1 + 0.15 * Math.max(0, Math.sin(t * 6)) : 1);
+  A.localToWorld(wp.set(1.05, 0.85, 0)); tGate.at(camera, wp, t > 5.2 && t < 8.0, 0, -10);
+  A.localToWorld(wp.set(0, 1.27, 0)); tPA.at(camera, wp, t > 5.8 && t < 8.0, 0, 34);
+
+  // B: each stack draws its contribution, then the three add up
+  const kb = ease(8.6, 10.2, t), ks = ease(10.2, 11.2, t);
+  parts.forEach((_, i) => {
+    const x0 = -0.68 + i * 0.75;
+    for (let j = 0; j < NC; j++) { const k = j / (NC - 1); cpts[j].x = lerp(x0 + k * 0.56, 1.1 + k * 0.6, ks); cpts[j].y = lerp(-0.25, -0.2, ks) + (k <= kb ? curveOf(i, k) * lerp(0.55, 0.0, ks) : 0) - (k > kb ? 0 : 0); cpts[j].z = 0.16; }
+    setRibbon(nbCurve[i], cpts, 0.035); nbCurve[i].visible = t > 8.6 && ks < 1;
+  });
+  for (let j = 0; j < NC; j++) { const k = j / (NC - 1); cpts[j].x = 1.22 + k * 0.36; cpts[j].x = 1.1 + k * 0.6; cpts[j].y = -0.02 + 0.45 * (curveOf(0, k) + 0.5 * curveOf(1, k) + 0.6 * curveOf(2, k)) - 0.2; cpts[j].z = 0.16; }
+  setRibbon(sumCurve, cpts, 0.04); sumCurve.visible = ks >= 1;
+  B.localToWorld(wp.set(0.4, 0.75, 0)); tSum.at(camera, wp, t > 9.2 && t < 12.0, 0, -6);
+  B.localToWorld(wp.set(0, 1.27, 0)); tPB.at(camera, wp, t > 9.6 && t < 12.0, 0, 22);
+
+  // C: the gate closes most features, then the dilation tree lights level by level
+  const kg = ease(12.6, 13.2, t);
+  lamps.forEach((m, i) => { const keep = openSet.has(i); m.material = !keep && kg > 0.5 ? dimMat : litMat; m.scale.setScalar(keep ? 1 : lerp(1, 0.55, kg)); });
+  const lvOn = (lv) => t > 13.2 + lv * 0.45;
+  for (const n of nodes) n.m.material = want.has(`${n.lv}:${n.i}`) && (n.lv === 0 ? t > 13.2 : lvOn(n.lv - 1)) ? (n.lv === 4 ? nodeOut : nodeOn) : nodeOff;
+  edges.forEach((e, i) => { edgeMesh[i].visible = lvOn(e.lv - 1); });
+  dl.forEach((s, i) => { s.visible = lvOn(i); });
+  qb.forEach((b, i) => { b.scale.y = ease(15.0 + i * 0.1, 15.5 + i * 0.1, t) + 0.001; });
+  Cs.localToWorld(wp.set(0.05, 1.05, 0)); tDil.at(camera, wp, t > 13.4 && t < 16.1, 0, -6);
+  Cs.localToWorld(wp.set(0, 1.27, 0)); tPC.at(camera, wp, t > 14.2 && t < 16.1, 0, 22);
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  caps(t);
+}
+run(renderAt);
+</script>
+</div>
+</body></html>

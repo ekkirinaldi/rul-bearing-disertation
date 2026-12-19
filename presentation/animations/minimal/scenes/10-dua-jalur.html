@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Dua jalur, satu keputusan perawatan</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Slide "Kerangka Dua Jalur dengan Lapisan XAI" (booklet figure three_tier). Labels only.
+   Sources: 2.048-point raw-signal segments and ten CWRU classes, research/notebooks/Journal1_Fault Signature Maps.ipynb (cell 11);
+   HI with 36 features, research/Mamba-xLSTM/results/runs/20260515_174110_algorithm_comparison_phm2012_mamba_xlstm_net_s42/hi_scaler.json;
+   three backbones (Mamba-xLSTM-Net, N-BEATS-xLSTM-RUL, SparseGate-TCN-RUL), research/Mamba-xLSTM/results/runs (algorithm_comparison_*);
+   RUL target as a fraction falling from 1 to 0, src/mxlstm/data/labels.py. Bar heights and the wave are illustrative. */
+(function () {
+const { tl, el, g, text, draw, show, pop, captions, clock, done, gsap } = M;
+const BW = 250, BH = 170, XS = [420, 760, 1100], YD = 330, YP = 710, SX = 340, SY = 520;
+// ---- source: one vibration signal ----
+const src = g(); text(130, 440, 'sinyal vibrasi', 'ink', src);
+const wave = el('path', { class: 's', d: '' }, src);
+el('circle', { cx: SX, cy: SY, r: 9, class: 'f-ink' }, src);
+show(src, 0.3);
+clock((t) => { let d = ''; for (let i = 0; i <= 60; i++) { const x = 130 + i * 3.4, u = i / 60; d += (i ? 'L' : 'M') + x.toFixed(1) + ',' + (SY + 34 * Math.sin(u * 16 - t * 7) * (0.45 + 0.55 * Math.sin(u * 5 - t * 2.3) ** 2)).toFixed(1); } wave.setAttribute('d', d); });
+// ---- lanes ----
+function lane(y, t0, name) {
+  const split = el('path', { d: `M${SX},${SY} C${SX + 50},${SY} ${XS[0] - 60},${y} ${XS[0]},${y}`, class: 's thin' }); draw(split, t0, .5);
+  text(XS[0], y - BH / 2 - 24, name, 'ink');
+  const lab = M.svg.lastChild; show(lab, t0 + .2);
+  const boxes = XS.map((x, i) => {
+    if (i) draw(el('line', { x1: XS[i - 1] + BW, y1: y, x2: x, y2: y, class: 's thin' }), t0 + .5 + i * .9 - .35, .35);
+    const b = g(); el('rect', { x, y: y - BH / 2, width: BW, height: BH, rx: 14, class: 's f-bg' }, b);
+    pop(b, t0 + .5 + i * .9); return b;
+  });
+  const p = el('circle', { cx: SX, cy: SY, r: 13, class: 'f-ink', opacity: 0 });
+  tl.set(p, { opacity: 1 }, t0);
+  tl.to(p, { attr: { cx: XS[0], cy: y }, duration: .5, ease: 'power1.inOut' }, t0);
+  XS.forEach((x, i) => { if (i) tl.to(p, { attr: { cx: x }, duration: .55, ease: 'power1.inOut' }, t0 + .5 + i * .9 - .5); else tl.to(p, { attr: { cx: x + BW }, duration: .3 }, t0 + .6); if (i == 1) tl.to(p, { attr: { cx: x + BW }, duration: .3 }, t0 + .5 + .9 + .1); });
+  tl.to(p, { attr: { cx: XS[2] + BW }, duration: .3 }, t0 + .5 + 1.8 + .1);
+  return { boxes, p };
+}
+function label(i, y, main, sub, parent) { text(XS[i] + BW / 2, y + BH / 2 + 46, main, 'ink', parent, 'middle'); if (sub) text(XS[i] + BW / 2, y + BH / 2 + 78, sub, 'sm', parent, 'middle'); }
+// diagnosis
+const D = lane(YD, 0.8, 'diagnosis'), [d1, d2, d3] = D.boxes;
+{ let d = ''; for (let i = 0; i <= 100; i++) { const u = i / 100, k = (u * 3.4) % 1; d += (i ? 'L' : 'M') + (XS[0] + 25 + u * 200).toFixed(1) + ',' + (YD - 48 * Math.exp(-k * 5) * Math.sin(k * 40) - 4 * Math.sin(u * 90)).toFixed(1); } el('path', { d, class: 's thin' }, d1); }
+label(0, YD, 'raw signal', '2.048 titik', d1);
+[110, 88, 66, 46, 30].forEach((h, i) => el('rect', { x: XS[1] + 38 + i * 37, y: YD - h / 2, width: 24, height: h, rx: 4, class: 's thin' }, d2));
+label(1, YD, 'WDCNN', null, d2);
+const win = 6, dh = [14, 20, 12, 16, 10, 18, 96, 14, 22, 12];
+dh.forEach((h, i) => { const r = el('rect', { x: XS[2] + 27 + i * 20, y: YD + 55 - (i == win ? 14 : h), width: 13, height: i == win ? 14 : h, class: i == win ? 'f-gold' : 'f-mute' }, d3); if (i == win) tl.to(r, { attr: { y: YD + 55 - h, height: h }, duration: .6, ease: 'power2.out' }, 3.4); });
+label(2, YD, 'jenis kerusakan', 'sepuluh kelas', d3);
+// prognosis
+const P = lane(YP, 4.3, 'prognosis'), [p1, p2, p3] = P.boxes;
+for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) el('rect', { x: XS[0] + 62 + c * 22, y: YP - 64 + r * 22, width: 16, height: 16, rx: 2, class: (r * 7 + c * 3) % 5 < 2 ? 'f-ink' : 'f-mute' }, p1);
+label(0, YP, 'HI 36-D', '36 feature per rekaman', p1);
+[0, 1, 2].forEach((i) => el('rect', { x: XS[1] + 45, y: YP - 62 + i * 44, width: 160, height: 34, rx: 8, class: 's thin' }, p2));
+label(1, YP, 'tiga backbone', null, p2);
+el('path', { d: `M${XS[2] + 40},${YP - 58} V${YP + 52} H${XS[2] + 215}`, class: 's thin', style: 'stroke:#8C93A1' }, p3);
+const rul = el('path', { d: `M${XS[2] + 40},${YP - 46} C${XS[2] + 110},${YP - 40} ${XS[2] + 150},${YP + 10} ${XS[2] + 205},${YP + 50}`, class: 's' }, p3); draw(rul, 7.0, .8);
+label(2, YP, 'estimasi RUL', 'fraksi 1 ke 0', p3);
+// ---- XAI layer over each model ----
+function xai(y, name, at) {
+  const r = el('rect', { x: XS[1] - 10, y: y - BH / 2 - 10, width: BW + 20, height: BH + 20, rx: 20, class: 's thin gold dash' });
+  gsap.set(r, { opacity: 0, scale: 1.25, transformOrigin: '50% 50%' }); tl.to(r, { opacity: 1, scale: 1, duration: .5, ease: 'power2.out' }, at);
+  const t = text(XS[1] + BW / 2, y - BH / 2 - 30, name, 'gold', null, 'middle'); gsap.set(t, { opacity: 0, y: -16 }); tl.to(t, { opacity: 1, y: 0, duration: .4 }, at + .25);
+}
+xai(YD, 'XAI: Fault Signature Maps', 8.5);
+xai(YP, 'XAI: SAE-BPFx', 9.7);
+// ---- work order ----
+const WX = 1480, WY = 400, WW = 310, WH = 250, T4 = 11.5, OX = XS[2] + BW;
+draw(el('path', { d: `M${OX},${YD} C${OX + 90},${YD} ${WX - 80},${WY + 80} ${WX},${WY + 80}`, class: 's thin' }), T4, .5);
+draw(el('path', { d: `M${OX},${YP} C${OX + 90},${YP} ${WX - 80},${WY + 170} ${WX},${WY + 170}`, class: 's thin' }), T4, .5);
+const wo = g(); el('rect', { x: WX, y: WY, width: WW, height: WH, rx: 14, class: 's f-bg' }, wo);
+el('rect', { x: WX + WW / 2 - 50, y: WY - 16, width: 100, height: 32, rx: 8, class: 's f-bg' }, wo);
+text(WX + WW / 2, WY - 40, 'work order', 'ink', wo, 'middle'); pop(wo, T4 + .2);
+M.svg.appendChild(D.p); M.svg.appendChild(P.p);            // packets end as the bullets of the two lines
+tl.to(D.p, { attr: { cx: WX, cy: WY + 80 }, duration: .7, ease: 'power1.inOut' }, T4 + .5);
+tl.to(P.p, { attr: { cx: WX, cy: WY + 170 }, duration: .7, ease: 'power1.inOut' }, T4 + 1.1);
+tl.to(D.p, { attr: { cx: WX + 34 }, duration: .25 }, T4 + 1.2); tl.to(P.p, { attr: { cx: WX + 34 }, duration: .25 }, T4 + 1.8);
+const l1 = text(WX + 62, WY + 90, 'apa yang rusak', 'ink'); l1.setAttribute('style', 'font-size:28px'); show(l1, T4 + 1.3);
+const l2 = text(WX + 62, WY + 180, 'kapan bertindak', 'ink'); l2.setAttribute('style', 'font-size:28px'); show(l2, T4 + 1.9);
+captions([
+  [0.3, 4.2, 'Jalur diagnosis menjawab apa yang rusak'],
+  [4.2, 8.2, 'Jalur prognosis menjawab kapan harus bertindak'],
+  [8.2, 11.3, 'Lapisan XAI menjelaskan alasan kedua model'],
+  [11.3, 15, 'Dua jawaban menjadi satu work order'],
+]);
+done();
+})();
+</script>
+</div></body></html>

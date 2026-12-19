@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="14">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Dari cacat outer race ke impuls pada raw signal</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Sources: CWRU load 1, 1.772 rpm (f_s = 29,53 Hz), SKF 6205-2RS, 9 balls.
+   BPFO = 3,5848 x f_s = 105,9 Hz -> one impact every 9,44 ms.
+   One WDCNN window = 2.048 points at 48 kHz = 42,67 ms = about 4,5 impacts.
+   (research/notebooks/Journal1_Fault Signature Maps.ipynb; booklet make_kamus_figures.py)
+   Motion is slowed: one ball pass takes 1,2 s on screen. */
+(function () {
+const { tl, el, g, text, draw, show, pop, captions, clock, done } = M;
+document.getElementById('chip').textContent = 'gerak diperlambat';
+const CX = 500, CY = 500, RO = 300, RI = 150, RB = 44, RP = (RO - 30 + RI + 30) / 2, N = 9;
+const P = 1.2, WC = (2 * Math.PI / N) / P, T_HIT0 = 1.3, DEF = Math.PI / 2;      // defect at the bottom
+// bearing
+el('circle', { cx: CX, cy: CY, r: RO, class: 's' });
+el('circle', { cx: CX, cy: CY, r: RO - 34, class: 's thin' });
+el('circle', { cx: CX, cy: CY, r: RI + 34, class: 's thin' });
+el('circle', { cx: CX, cy: CY, r: RI, class: 's' });
+const inner = g(); el('line', { x1: CX, y1: CY - RI + 12, x2: CX, y2: CY - 40, class: 's gold' }, inner);
+el('circle', { cx: CX, cy: CY, r: 14, class: 'f-ink' });
+const balls = []; for (let i = 0; i < N; i++) balls.push(el('circle', { r: RB, class: 's f-bg' }));
+// defect notch on the outer race
+el('path', { d: `M${CX - 22},${CY + RO - 34} l22,26 l22,-26`, class: 's red' });
+const flash = el('circle', { cx: CX, cy: CY + RO - 30, r: 20, class: 's red thin', opacity: 0 });
+text(CX, CY + RO + 62, 'cacat di outer race', 'red', null, 'middle');
+text(CX - RO - 6, CY - RO + 6, 'outer race', '', null, 'end');
+// scope
+const SX = 980, SW = 800, SY = 500, AMP = 150, WIN = 4.5 * P, TS = 1.0;
+el('line', { x1: SX, y1: SY, x2: SX + SW, y2: SY, class: 'grid' });
+el('line', { x1: SX, y1: SY - 190, x2: SX, y2: SY + 190, class: 'grid' });
+text(SX, SY - 215, 'raw signal accelerometer', '');
+const trace = el('path', { class: 's', d: '' });
+const tip = el('circle', { r: 9, class: 'f-ink', opacity: 0 });
+const hits = []; for (let k = 0; k < 6; k++) hits.push(T_HIT0 + k * P);
+function sig(t) {                                  // decaying ring after each impact + a little noise
+  let v = 0;
+  for (const h of hits) { const d = t - h; if (d >= 0) v += Math.exp(-d / .16) * Math.sin(2 * Math.PI * 9 * d); }
+  return v + .035 * Math.sin(37 * t) + .025 * Math.sin(91 * t + 1);
+}
+clock((t) => {
+  const a0 = DEF - WC * T_HIT0;
+  balls.forEach((b, i) => { const a = a0 + i * 2 * Math.PI / N + WC * t; b.setAttribute('cx', CX + RP * Math.cos(a)); b.setAttribute('cy', CY + RP * Math.sin(a)); });
+  inner.setAttribute('transform', `rotate(${WC * 2.51 * t * 180 / Math.PI} ${CX} ${CY})`);
+  // flash on each pass
+  let f = 0; for (const h of hits) { const d = t - h; if (d >= 0 && d < .45) f = Math.max(f, 1 - d / .45); }
+  flash.setAttribute('opacity', f); flash.setAttribute('r', 20 + (1 - f) * 70);
+  // trace
+  const te = Math.min(t, TS + WIN);
+  if (te > TS) {
+    let d = ''; const n = Math.ceil((te - TS) / WIN * 400);
+    for (let i = 0; i <= n; i++) { const tt = TS + (te - TS) * i / n; d += (i ? 'L' : 'M') + (SX + (tt - TS) / WIN * SW).toFixed(1) + ',' + (SY - AMP * sig(tt)).toFixed(1); }
+    trace.setAttribute('d', d);
+    tip.setAttribute('cx', SX + (te - TS) / WIN * SW); tip.setAttribute('cy', SY - AMP * sig(te)); tip.setAttribute('opacity', t < TS + WIN ? 1 : 0);
+  }
+});
+const hx = (k) => SX + (hits[k] - TS) / WIN * SW;
+// gap marker between impact 2 and 3
+const gm = g(); const gy = SY - 215 + 60;
+el('path', { d: `M${hx(1)},${gy} v-16 M${hx(1)},${gy - 8} H${hx(2)} M${hx(2)},${gy} v-16`, class: 's gold thin' }, gm);
+text((hx(1) + hx(2)) / 2, gy - 26, '9,44 ms', 'gold', gm, 'middle');
+show(gm, 7.0);
+// BPFO
+const bp = g(); text(SX, 200, 'BPFO = 3,5848 × 29,53 Hz =', 'ink', bp); text(SX + 468, 208, '105,9 Hz', 'big', bp); show(bp, 8.6);
+// window bracket
+const wb = g(); const wy = SY + 215;
+el('path', { d: `M${SX},${wy - 16} v16 H${SX + SW} v-16`, class: 's thin' }, wb);
+text(SX + SW / 2, wy + 44, 'satu window WDCNN: 2.048 titik = 42,67 ms', 'ink', wb, 'middle');
+show(wb, 10.8);
+captions([
+  [0.3, 3.4, 'Setiap bola yang lewat menghantam cacat'],
+  [3.4, 6.9, 'Satu hantaman menghasilkan satu impuls'],
+  [6.9, 10.6, 'Jarak antarimpuls tetap, ditentukan geometri bearing'],
+  [10.6, 14, 'Satu window memuat sekitar 4,5 impuls'],
+]);
+done();
+})();
+</script>
+</div></body></html>

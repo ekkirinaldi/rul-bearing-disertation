@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="16">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">SAE-BPFx: latent feature dan frekuensi bearing</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Sources: research/Mamba-xLSTM/results/journal_q2/cross_arch/mamba_xlstm_net_phm2012.json and the
+   bpfx_mapping config: d_model 128, d_latent 1024, top-k 51, hit threshold |r| >= 0,30.
+   research/Mamba-xLSTM/results/bpfx_mapping/phm2012_bpfx_results.json: hit rate BPFI 0,0234 (24 of 1.024),
+   BPFO 0,0195 (20), BSF 0, FTF 0; 300 recordings.
+   Which cells light up and the two compared traces are illustrative; no feature id or r value is shown. */
+(function () {
+const { tl, el, g, text, show, hide, draw, captions, clock, done, rnd, gsap } = M;
+// ---------- left: frozen backbone -> hidden state ----------
+const L = g();
+el('rect', { x: 160, y: 430, width: 270, height: 180, rx: 12, class: 's f-bg' }, L);
+text(295, 512, 'backbone RUL', 'ink', L, 'middle'); text(295, 550, 'dibekukan', 'sm', L, 'middle');
+const a1 = el('path', { d: 'M446,520 H520 m-14,-12 l14,12 l-14,12', class: 's thin' }, L); draw(a1, .6, .5);
+const HX = 540, HY = 432, HP = 22, hid = [];
+for (let i = 0; i < 128; i++) hid.push([el('rect', { x: HX + (i % 16) * HP, y: HY + Math.floor(i / 16) * HP, width: HP - 4, height: HP - 4, class: 'f-ink', opacity: 0 }, L), rnd() * 6.28, 1.5 + rnd() * 3]);
+const hl = text(HX, HY - 24, 'hidden state, d = 128', 'ink', L); show(hl, 1.0);
+const hl2 = text(HX, HY + 8 * HP + 36, 'semua dimensi aktif', 'sm', L); show(hl2, 1.6);
+const a2 = el('path', { d: `M${HX + 16 * HP + 12},520 H1040 m-14,-12 l14,12 l-14,12`, class: 's thin' }, L); draw(a2, 3.6, .5);
+const sl = text(970, 490, 'SAE', 'gold', L, 'middle'); show(sl, 3.7);
+// ---------- right: 1.024 latent features ----------
+const GX = 1090, GY = 262, GP = 18, cells = [];
+for (let i = 0; i < 1024; i++) cells.push(el('rect', { x: GX + (i % 32) * GP, y: GY + Math.floor(i / 32) * GP, width: GP - 4, height: GP - 4, class: 'f-ink', opacity: 0 }));
+const gl = text(GX, GY - 24, '1.024 latent feature', 'ink'); show(gl, 4.2);
+const kl = text(GX, GY + 32 * GP + 34, 'top-k = 51 aktif tiap rekaman', ''); show(kl, 5.0);
+const pick = (n) => { const s = new Set(); while (s.size < n) s.add(Math.floor(rnd() * 1024)); return s; };
+const sets = [pick(51), pick(51), pick(51), pick(51), pick(51)];
+const all = cells.map((_, i) => i).sort(() => rnd() - .5);
+const FEAT = 13 * 32 + 9;                                     // the cell followed in beat 3 (illustrative)
+const bpfi = new Set(all.filter(i => i !== FEAT).slice(0, 23)); bpfi.add(FEAT);      // 24
+const bpfo = new Set(all.filter(i => !bpfi.has(i)).slice(0, 20));                    // 20
+clock((t) => {
+  hid.forEach(([e, ph, w], i) => e.setAttribute('opacity', t < .8 + i * .008 ? 0 : .55 + .45 * Math.sin(ph + w * t)));
+  const grow = M.clamp((t - 4.0) / .8, 0, 1), k = Math.floor((t - 4.9) / .85);
+  const on = t >= 4.9 && t < 12 ? sets[Math.min(4, Math.max(0, k))] : null, fin = M.clamp((t - 12.2) / 1.2, 0, 1);
+  cells.forEach((e, i) => {
+    const row = Math.floor(i / 32) / 32;
+    let o = grow > 0 && row <= grow ? .09 : 0, cls = 'f-ink';
+    if (on && on.has(i)) o = 1;
+    if (t >= 8.2 && i === FEAT) { o = 1; cls = 'f-gold'; }
+    if (t >= 12.2) { const r = (i * 7919 % 1024) / 1024; if (bpfi.has(i) && r <= fin) { o = 1; cls = 'f-gold'; } else if (bpfo.has(i) && r <= fin) { o = 1; cls = 'f-ink'; } }
+    e.setAttribute('opacity', o); e.setAttribute('class', cls);
+  });
+});
+// ---------- beat 3: one feature against the BPFI envelope amplitude ----------
+hide(L, 8.0, .4);
+const fx = GX + (FEAT % 32) * GP + 7, fy = GY + Math.floor(FEAT / 32) * GP + 7;
+const ring = el('circle', { cx: fx, cy: fy, r: 20, class: 's gold thin' }); show(ring, 8.2, .3); hide(ring, 12.0);
+const C = g(); show(C, 8.5, .4); hide(C, 12.0, .4);
+const PX = 170, PW = 780, PB = 690, PH = 330;
+el('path', { d: `M${PX},${PB - PH - 20} V${PB} H${PX + PW}`, class: 'grid' }, C);
+text(PX + PW, PB + 42, 'umur bearing', 'sm', C, 'end');
+const link = el('path', { d: `M${fx - 22},${fy} C${fx - 120},${fy} ${PX + PW + 90},${PB - 250} ${PX + PW + 14},${PB - 250}`, class: 's gold thin dash' }, C);
+function trace(seed, wob) {
+  let d = '';
+  for (let i = 0; i <= 160; i++) { const u = i / 160, v = .08 + .8 * Math.pow(u, 3.2) + wob * Math.sin(u * 40 + seed) * (.3 + u) + wob * .7 * Math.sin(u * 91 + seed * 2); d += (i ? 'L' : 'M') + (PX + u * PW).toFixed(1) + ',' + (PB - Math.max(0, v) * PH).toFixed(1); }
+  return d;
+}
+const tA = el('path', { d: trace(1, .035), class: 's thin' }, C), tB = el('path', { d: trace(4, .05), class: 's gold thin' }, C);
+draw(tA, 8.9, 2.2, 'none'); draw(tB, 8.9, 2.2, 'none');
+el('line', { x1: PX + 20, y1: 290, x2: PX + 70, y2: 290, class: 's thin' }, C); text(PX + 86, 300, 'amplitudo envelope di BPFI', '', C);
+el('line', { x1: PX + 20, y1: 334, x2: PX + 70, y2: 334, class: 's gold thin' }, C); text(PX + 86, 344, 'aktivasi satu latent feature', 'gold', C);
+const rule = text(PX, PB + 100, 'korelasi Pearson |r| 0,30 atau lebih dihitung sebagai hit', 'ink', C); show(rule, 10.6);
+// ---------- beat 4: how many features follow a bearing frequency ----------
+hide(kl, 12.0);
+const R = g(); show(R, 12.6, .5);
+text(170, 300, 'PHM2012, 300 rekaman', '', R);
+el('rect', { x: 170, y: 372, width: 34, height: 34, class: 'f-gold' }, R); text(224, 400, 'BPFI', 'ink', R); text(330, 410, '2,3%', 'big', R); text(520, 400, '24 feature', '', R);
+el('rect', { x: 170, y: 482, width: 34, height: 34, class: 'f-ink' }, R); text(224, 510, 'BPFO', 'ink', R); text(330, 520, '2,0%', 'big', R); text(520, 510, '20 feature', '', R);
+text(170, 610, 'BSF 0, FTF 0', '', R);
+captions([
+  [0.3, 3.5, 'Hidden state 128 dimensi, semuanya aktif'],
+  [3.5, 8.0, 'Sparse autoencoder: 1.024 feature, hanya 51 menyala'],
+  [8.0, 12.0, 'Satu feature dibandingkan dengan amplitudo BPFI'],
+  [12.0, 16, 'Sekitar 2% feature mengikuti BPFI dan BPFO'],
+]);
+done();
+})();
+</script>
+</div></body></html>

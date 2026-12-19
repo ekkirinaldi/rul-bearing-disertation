@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Uji pada mesin grinding OR-1 PT SKF Indonesia</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Sources (research/inference-engine):
+   - runs/skf_ch15_or1__ch1_01_nde__20260628_161128.json ("Channel 1-01 OR-1 NDE (grinding)") and
+     runs/skf_ch15_or1__ch3_02_de__20260628_161147.json ("Channel 3-02 OR-1 DE (grinding)"): model mamba_xlstm_net,
+     PHM2012 checkpoint, no retraining. DATA = pred_rul of the non-warm-up frames, averaged in 50 equal time bins over
+     day 61..153 of the run (day 0 = 1 April 2023, so 1 June .. 1 September 2023). null = no recording yet.
+   - transfer_note in both runs: no labelled ground-truth RUL on plant data; this is a transfer demo, not a validation.
+   - Zones: web/app.js stageFor(): Critical when RUL <= 0,2, Degrading when <= 0,4, otherwise Healthy.
+   - The work order step is a design (booklet fig_tiers), not a deployment; the card says so. */
+(function () {
+const { tl, el, g, text, draw, show, hide, pop, captions, clock, done, clamp, smooth, id } = M;
+const DATA = {"nde": [null, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.178, 0.109, 0.027, 0.0], "de": [0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.381, 0.32, 0.16, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]};
+const f2 = id(2);
+// ---------- machine
+text(150, 200, 'mesin grinding OR-1', 'ink');
+// spindle bearings, as stated by the author (not in V23): GMN HY SM 6006 and HY SM 61911
+const brg = g(); text(150, 745, 'spindle bearing GMN', 'ink', brg); text(150, 781, 'HY SM 6006 dan HY SM 61911', 'sm', brg); show(brg, 2.2);
+el('rect', { x: 150, y: 640, width: 480, height: 56, rx: 6, class: 's' });                 // bed
+el('rect', { x: 190, y: 440, width: 240, height: 140, rx: 10, class: 's f-bg' });          // spindle housing
+el('path', { d: 'M230,580 V640 M390,580 V640', class: 's' });
+el('line', { x1: 430, y1: 510, x2: 520, y2: 510, class: 's' });                            // spindle
+const wheel = g(); el('circle', { cx: 520, cy: 510, r: 92, class: 's f-bg' }, wheel);
+el('path', { d: 'M520,418 V602 M428,510 H612', class: 's thin' }, wheel); el('circle', { cx: 520, cy: 510, r: 16, class: 'f-ink' }, wheel);
+el('rect', { x: 540, y: 602, width: 80, height: 38, class: 's f-bg' });                    // workpiece
+const sparks = []; for (let i = 0; i < 5; i++) sparks.push(el('line', { class: 's gold thin' }));
+// sensors
+const sens = [[230, '1-01', 'non-drive end'], [400, '3-02', 'drive end']];
+sens.forEach(([x, a, b], i) => {
+  const s = g(); el('rect', { x: x - 22, y: 402, width: 44, height: 38, rx: 6, class: 's gold f-bg' }, s);
+  text(x, 258, a, 'gold', s, 'middle'); text(x, 290, b, 'sm', s, 'middle'); pop(s, 1.0 + i * .5);
+});
+// ---------- data paths to the model
+const p1 = el('path', { d: 'M230,402 V340 Q230,320 250,320 H700 Q730,320 730,350 V470 Q730,490 745,490 H750', class: 's thin' });
+const p2 = el('path', { d: 'M400,402 V375 Q400,355 420,355 H670 Q700,355 700,385 V510 Q700,530 720,530 H750', class: 's thin' });
+draw(p1, 3.7, .9); draw(p2, 3.9, .9);
+const flows = [];
+function flow(path, t0, n, period) { const dots = []; for (let i = 0; i < n; i++) dots.push(el('circle', { r: 8, class: 'f-gold', opacity: 0 })); flows.push({ path, dots, t0, n, period }); }
+flow(p1, 4.5, 3, 2.2); flow(p2, 4.7, 3, 2.2);
+const p3 = el('path', { d: 'M1070,510 H1155', class: 's thin' }); draw(p3, 6.4, .4); flow(p3, 6.8, 2, 1.0);
+const mdl = g(); el('rect', { x: 750, y: 450, width: 320, height: 120, rx: 12, class: 's f-bg' }, mdl);
+text(910, 520, 'Mamba-xLSTM-Net', 'ink', mdl, 'middle');
+text(910, 612, 'dilatih pada PHM2012,', 'sm', mdl, 'middle'); text(910, 642, 'tanpa latih ulang', 'sm', mdl, 'middle');
+pop(mdl, 4.3);
+// ---------- chart
+const X0 = 1170, X1 = 1750, Y0 = 610, Y1 = 250, YM = .5, N = 50;
+const py = (v) => Y0 - v / YM * (Y0 - Y1), px = (i) => X0 + i / (N - 1) * (X1 - X0);
+const ch = g();
+text(X0, 212, 'estimasi RUL, tanpa ground truth', 'ink', ch);
+el('rect', { x: X0, y: py(.2), width: X1 - X0, height: Y0 - py(.2), class: 'f-red', opacity: .08 }, ch);
+el('path', { d: `M${X0},${Y1} V${Y0} H${X1}`, class: 's thin' }, ch);
+el('line', { x1: X0, y1: py(.4), x2: X1, y2: py(.4), class: 'grid dash' }, ch);
+el('line', { x1: X0, y1: py(.2), x2: X1, y2: py(.2), class: 's red thin dash' }, ch);
+[['0,4', .4], ['0,2', .2], ['0', 0]].forEach(([s, v]) => text(X0 - 14, py(v) + 9, s, 'sm', ch, 'end'));
+text(X1 - 10, py(.45) + 9, 'Healthy', 'sm', ch, 'end'); text(X1 - 10, py(.3) + 9, 'Degrading', 'sm', ch, 'end'); text(X0 + 16, py(.08) + 9, 'Critical', 'red', ch);
+[['Jun 2023', 61], ['Jul', 91], ['Agu', 122]].forEach(([s, d]) => text(X0 + (d - 61) / 92 * (X1 - X0), Y0 + 38, s, 'sm', ch));
+show(ch, 6.9);
+// field failure (~31 Aug 2023, run meta and V23 V.5) and the early DE alarm (23 Jul, about 40 days before)
+const xF = X0 + (152 - 61) / 92 * (X1 - X0);
+const fail = g(); el('line', { x1: xF, y1: Y1, x2: xF, y2: Y0 + 12, class: 's red thin dash' }, fail);
+const fl = text(xF, Y0 + 72, 'kerusakan lapangan ±31 Agu', 'red', fail, 'end'); fl.style.fontSize = '24px'; show(fail, 11.1);
+const gap = g(); const xD = px(27), yG = py(.075);
+el('path', { d: `M${xD},${yG - 12} v24 M${xD},${yG} H${xF} M${xF},${yG - 12} v24`, class: 's gold thin' }, gap);
+const gl = text((xD + xF) / 2 - 18, yG - 18, '±40 hari lebih awal', 'gold', gap, 'middle'); gl.style.fontSize = '24px'; show(gap, 11.5);
+const tr = [el('path', { class: 's' }), el('path', { class: 's gold' })];
+const keys = ['nde', 'de'];
+const tips = [el('circle', { r: 9, class: 'f-ink', opacity: 0 }), el('circle', { r: 9, class: 'f-gold', opacity: 0 })];
+const ring = el('circle', { r: 20, class: 's red thin', opacity: 0 });
+// live status lines
+const st = g(); show(st, 7.3);
+el('line', { x1: X0, y1: 708, x2: X0 + 40, y2: 708, class: 's' }, st); el('line', { x1: X0, y1: 756, x2: X0 + 40, y2: 756, class: 's gold' }, st);
+const rows = [text(X0 + 56, 718, '', 'ink', st), text(X0 + 56, 766, '', 'gold', st)];
+const stage = (v) => v <= .2 ? 'Critical' : v <= .4 ? 'Degrading' : 'Healthy';
+// value of a channel at fractional bin position
+function val(k, q) { const a = DATA[k]; const i = Math.floor(q), u = q - i; const v0 = a[i] == null ? a.find((x) => x != null) : a[i]; const v1 = a[Math.min(N - 1, i + 1)]; return v0 + ((v1 == null ? v0 : v1) - v0) * u; }
+const first = keys.map((k) => DATA[k].findIndex((x) => x != null));
+const crossDE = (() => { for (let q = 0; q < N - 1; q += .02) if (val('de', q) <= .2) return q; return N; })();
+// ---------- work order
+const wo = g();
+el('path', { d: 'M1160,742 H1085', class: 's thin' }, wo); el('path', { d: 'M1100,728 L1082,742 L1100,756', class: 's thin' }, wo);
+el('rect', { x: 760, y: 690, width: 310, height: 170, rx: 12, class: 's gold f-bg' }, wo);
+text(785, 736, 'work order', 'gold', wo);
+[['apa yang rusak', 786], ['kapan bertindak', 830]].forEach(([s, y]) => { el('path', { d: `M786,${y - 10} l8,9 l14,-18`, class: 's thin' }, wo); text(824, y, s, 'ink', wo); });
+text(915, 894, 'rancangan alur, belum diterapkan', 'sm', wo, 'middle');
+gsap_pop(wo, 11.7);
+function gsap_pop(e, at) { M.gsap.set(e, { opacity: 0, y: 24 }); tl.to(e, { opacity: 1, y: 0, duration: .5, ease: 'power2.out' }, at); }
+
+clock((t) => {
+  wheel.setAttribute('transform', `rotate(${t * 300} 520 510)`);
+  sparks.forEach((s, i) => { const k = Math.floor(t * 12 + i * 1.7), a = -.2 - ((k * 37 + i * 53) % 60) / 100, L = 18 + ((k * 13 + i * 7) % 22), o = 28 + ((k * 7 + i * 11) % 14);
+    s.setAttribute('x1', 566 + o * Math.cos(a)); s.setAttribute('y1', 600 + o * Math.sin(a)); s.setAttribute('x2', 566 + (o + L) * Math.cos(a)); s.setAttribute('y2', 600 + (o + L) * Math.sin(a)); });
+  flows.forEach((f) => { const L = f.path.getTotalLength(); f.dots.forEach((d, i) => {
+    const raw = (t - f.t0) / f.period + i / f.n, u = ((raw % 1) + 1) % 1, p = f.path.getPointAtLength(u * L);
+    d.setAttribute('cx', p.x); d.setAttribute('cy', p.y); d.setAttribute('opacity', t > f.t0 && raw >= 1 ? Math.min(1, u * 8, (1 - u) * 8) : 0); }); });
+  // traces grow together along the shared time axis
+  const q = (N - 1) * clamp((t - 7.6) / 3.4, 0, 1);
+  keys.forEach((k, j) => {
+    if (t < 7.6 || q < first[j]) { tr[j].setAttribute('d', ''); tips[j].setAttribute('opacity', 0); rows[j].textContent = (j ? '3-02' : '1-01') + '   belum ada rekaman'; return; }
+    let d = ''; for (let i = first[j]; i <= Math.floor(q); i++) d += (d ? 'L' : 'M') + px(i).toFixed(1) + ',' + py(DATA[k][i]).toFixed(1);
+    const v = val(k, q); d += (d ? 'L' : 'M') + px(q).toFixed(1) + ',' + py(v).toFixed(1);
+    tr[j].setAttribute('d', d); tips[j].setAttribute('cx', px(q)); tips[j].setAttribute('cy', py(v)); tips[j].setAttribute('opacity', 1);
+    rows[j].textContent = (j ? '3-02' : '1-01') + '   RUL ' + f2(v) + '   ' + stage(v);
+    rows[j].setAttribute('class', v <= .2 ? 'red' : j ? 'gold' : 'ink');
+  });
+  const dq = q - crossDE; const on = dq > 0 && dq < 6 ? 1 - dq / 6 : 0;
+  ring.setAttribute('cx', px(crossDE)); ring.setAttribute('cy', py(.2)); ring.setAttribute('r', 16 + (1 - on) * 50); ring.setAttribute('opacity', on);
+});
+captions([
+  [0.3, 3.6, 'Dua sensor pada mesin grinding OR-1, PT SKF Indonesia'],
+  [3.6, 7.0, 'Model dari PHM2012 dipakai tanpa latih ulang'],
+  [7.0, 11.4, 'Estimasi RUL kedua channel berakhir di zona Critical'],
+  [11.4, 15, 'Hasilnya diteruskan menjadi work order perawatan'],
+]);
+done();
+})();
+</script>
+</div></body></html>

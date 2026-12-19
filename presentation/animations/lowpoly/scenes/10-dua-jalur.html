@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<!-- Slide "Kerangka Dua Jalur dengan Lapisan XAI" (booklet figure three_tier). Labels only.
+     Sources: 2.048-point raw-signal segments and ten CWRU classes, research/notebooks/Journal1_Fault Signature Maps.ipynb (cell 11);
+     HI with 36 features, research/Mamba-xLSTM/results/runs/20260515_174110_algorithm_comparison_phm2012_mamba_xlstm_net_s42/hi_scaler.json (36 min/max);
+     the three backbones Mamba-xLSTM-Net, N-BEATS-xLSTM-RUL, SparseGate-TCN-RUL, research/Mamba-xLSTM/results/runs (algorithm_comparison_*).
+     RUL target as a fraction falling from 1 to 0 (booklet hi_surface, from the same runs). -->
+<link rel="stylesheet" href="lib/style.css">
+<style>
+.lab{color:#fff;font-size:34px;text-align:center}
+.lab small{display:block;font-size:26px;color:#c9d3e6;margin-top:6px}
+.lane{font-size:30px;color:#101522;padding:8px 16px 6px}
+.lane-d{background:#7fb6ff}.lane-p{background:#ffb35c}
+.xai{color:#e3b8ff;font-size:34px}
+.wo{color:#101522;background:#fff;padding:12px 18px 10px;font-size:32px;line-height:1.25;text-align:left;text-shadow:none;box-shadow:0 5px 0 #000}
+.wo b{display:block;font-size:24px;color:#5a6478;letter-spacing:.08em}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, cyl, sphere, ribbon, setRibbon,
+         smooth, ease, lerp, clamp, captions, tag, run } from "./lib/ps1.js";
+
+reseed(1010);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 12, far: 34, fov: 42 });
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.4); key.position.set(-4, 7, 6); scene.add(key);
+
+const T = {
+  floor: tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x454a52, 0.07); for (let i = 0; i < 32; i++) { px(g, i, 0, col(0x363a41)); px(g, 0, i, col(0x363a41)); } }),
+  belt: tex(16, 16, (g) => { noise(g, 0, 0, 16, 16, 0x26292f, 0.1); for (let x = 0; x < 16; x += 4) px(g, x, 0, col(0x3a3e46), 1, 16); }),
+  dark: flat(0x2b2f36, 0.08),
+};
+T.floor.repeat.set(12, 8);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(34, 22), lam({ map: T.floor })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.2; scene.add(floor);
+
+// ------------------------------------------------------------ two conveyor lanes that meet at the work order
+const ZD = -1.9, ZP = 1.9, X0 = -6.4, XM = 3.2, XW = 5.4;
+function belt(z, len, x0) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), lam({ map: T.belt.clone() }));
+  b.material.map.repeat.set(len * 2, 1); b.position.set(x0 + len / 2, -0.95, z); scene.add(b);
+  box(scene, len, 0.08, 0.06, lam({ color: 0xe2b11c }), x0 + len / 2, -0.84, z + 0.47);
+  box(scene, len, 0.08, 0.06, lam({ color: 0xe2b11c }), x0 + len / 2, -0.84, z - 0.47);
+  return b;
+}
+const beltD = belt(ZD, XM - X0, X0), beltP = belt(ZP, XM - X0, X0);
+// diagonal joins to the work order
+for (const z of [ZD, ZP]) {
+  const len = Math.hypot(XW - XM - 0.6, z), j = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), lam({ map: T.belt }));
+  j.position.set((XM + XW - 0.6) / 2, -0.95, z / 2); j.rotation.y = Math.atan2(z, XW - 0.6 - XM); scene.add(j);
+}
+
+// --- diagnosis stations
+const D = new THREE.Group(); scene.add(D);
+// raw signal: a short ribbon on a stand
+const sigPts = Array.from({ length: 80 }, (_, i) => ({ x: -5.4 + i * 0.03, y: 0.2, z: ZD }));
+const sig = ribbon(D, sigPts, 0.05, basic({ color: 0x7dffa8 }));
+box(D, 2.7, 1.2, 0.08, lam({ color: 0x0b1712 }), -4.2, 0.2, ZD - 0.08);
+// WDCNN: five shrinking blocks
+const wd = new THREE.Group(); wd.position.set(-0.9, -0.3, ZD); D.add(wd);
+[[0.5, 1.3], [0.42, 1.15], [0.36, 1.0], [0.3, 0.85], [0.26, 0.7]].forEach(([w, h], i) => box(wd, w, h, 0.8, lam({ color: [0x3f6d8f, 0x4a7ea3, 0x5a8fb5, 0x6aa0c6, 0x7ab0d6][i] }), -0.9 + i * 0.5, h / 2 - 0.4, 0));
+// ten-class output: ten small bars, one tall
+const cls = new THREE.Group(); cls.position.set(1.9, -0.75, ZD); D.add(cls);
+const bars = Array.from({ length: 10 }, (_, i) => box(cls, 0.12, 1, 0.3, lam({ color: i === 6 ? 0xff9a2e : 0x8a93a3 }), -0.66 + i * 0.147, 0.5, 0));
+
+// --- prognosis stations
+const P = new THREE.Group(); scene.add(P);
+// HI 36-D: a 2 x 18 grid of small columns
+const hi = new THREE.Group(); hi.position.set(-4.2, -0.82, ZP); P.add(hi);
+const hiBars = [];
+for (let r = 0; r < 2; r++) for (let c = 0; c < 18; c++) hiBars.push(box(hi, 0.11, 1, 0.22, lam({ color: r ? 0xd98a3a : 0xe9a55a }), -1.2 + c * 0.142, 0.5, -0.18 + r * 0.36));
+// three backbones: three towers
+const bb = new THREE.Group(); bb.position.set(-0.9, -0.85, ZP); P.add(bb);
+const towers = [0x5b8f5f, 0x8f6fb0, 0xb07a4a].map((c, i) => {
+  const g = new THREE.Group(); g.position.x = -0.9 + i * 0.9; bb.add(g);
+  for (let k = 0; k < 4; k++) box(g, 0.6 - k * 0.06, 0.32, 0.6 - k * 0.06, lam({ color: c }), 0, 0.16 + k * 0.34, 0);
+  return g;
+});
+// RUL gauge: a column that drains from 1 to 0
+const gauge = new THREE.Group(); gauge.position.set(1.9, -0.85, ZP); P.add(gauge);
+box(gauge, 0.7, 1.7, 0.3, lam({ color: 0x9aa3ad }), 0, 0.85, -0.12);
+const fill = box(gauge, 0.5, 1, 0.42, lam({ color: 0x4a9a5a, emissive: 0x112211 }), 0, 0.5, 0.0);
+
+// --- XAI layer: two violet slabs above the outputs
+const mX = basic({ color: 0xb06cff, transparent: true, opacity: 0.5 });
+const xaiD = box(scene, 3.2, 0.06, 1.2, mX, 0.5, 1.45, ZD);
+const xaiP = box(scene, 3.2, 0.06, 1.2, mX.clone(), 0.5, 1.45, ZP);
+const beamD = box(scene, 0.05, 1, 0.05, basic({ color: 0xb06cff }), 1.9, 0.8, ZD);
+const beamP = box(scene, 0.05, 1, 0.05, basic({ color: 0xb06cff }), 1.9, 0.8, ZP);
+
+// --- work order: a clipboard on a desk
+const WO = new THREE.Group(); WO.position.set(XW + 0.4, -0.7, 0); scene.add(WO);
+box(WO, 1.8, 0.9, 1.4, lam({ map: T.dark, color: 0x6b4a2e }), 0, -0.05, 0);
+const paper = new THREE.Group(); paper.position.set(0, 0.95, 0.1); paper.rotation.x = -0.35; WO.add(paper);
+box(paper, 1.2, 1.5, 0.05, lam({ color: 0x8a5a34 }), 0, 0, -0.03);
+box(paper, 1.05, 1.35, 0.02, basic({ color: 0xf4f6fa }), 0, -0.04, 0.01);
+const lines = Array.from({ length: 6 }, (_, i) => box(paper, 0.8, 0.05, 0.01, basic({ color: 0x9aa3ad }), 0, 0.42 - i * 0.18, 0.025));
+box(paper, 0.5, 0.12, 0.04, lam({ color: 0x9aa3ad }), 0, 0.72, 0.03);
+
+// --- packets riding each lane
+const pD = box(scene, 0.38, 0.38, 0.38, lam({ color: 0x7fb6ff, emissive: 0x0d2540 }), 0, 0, 0);
+const pP = box(scene, 0.38, 0.38, 0.38, lam({ color: 0xffb35c, emissive: 0x3a200a }), 0, 0, 0);
+
+// ------------------------------------------------------------ text
+const tRaw = tag("raw signal CWRU<small>2.048 titik</small>", "tag lab");
+const tWd = tag("WDCNN", "tag lab");
+const tCls = tag("jenis kerusakan<small>sepuluh kelas</small>", "tag lab");
+const tHi = tag("HI 36-D", "tag lab");
+const tBb = tag("tiga backbone<small>Mamba, N-BEATS, TCN</small>", "tag lab");
+const tRul = tag("estimasi RUL<small>fraksi 1 ke 0</small>", "tag lab");
+const tXD = tag("Fault Signature Maps", "tag xai"), tXP = tag("SAE-BPFx", "tag xai");
+const tWO = tag("<b>WORK ORDER</b>apa yang rusak<br>kapan bertindak", "chip wo");
+const caps = captions([
+  { text: "jalur diagnosis: apa yang rusak", from: 0.3, to: 4.2 },
+  { text: "jalur prognosis: kapan harus bertindak", from: 4.2, to: 8.2 },
+  { text: "lapisan XAI menjelaskan kedua jawaban", from: 8.2, to: 11.6 },
+  { text: "dua jawaban menjadi satu work order", from: 11.6, to: 15.1 },
+]);
+
+// ------------------------------------------------------------ time
+const C = [
+  { t: 0.0, p: [-3.4, 3.4, 1.6], l: [-3.2, -0.75, -1.9] },
+  { t: 3.8, p: [-0.2, 3.4, 1.6], l: [0.0, -0.75, -1.9] },
+  { t: 4.6, p: [-3.2, 2.6, 6.2], l: [-3.0, -0.6, 1.9] },
+  { t: 8.0, p: [-0.2, 2.6, 6.2], l: [0.0, -0.6, 1.9] },
+  { t: 9.2, p: [0.4, 7.4, 6.8], l: [0.5, -1.4, 0.3] },
+  { t: 11.4, p: [0.7, 7.2, 6.6], l: [0.8, -1.4, 0.3] },
+  { t: 12.8, p: [4.6, 2.8, 4.6], l: [5.6, -0.1, 0.0] },
+  { t: 15.0, p: [4.8, 2.7, 4.3], l: [5.7, -0.1, 0.0] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const A = C[i], Bk = C[i + 1], k = smooth(A.t, Bk.t, t);
+  cp.set(...A.p).lerp(b3.set(...Bk.p), k); ct.set(...A.l).lerp(a3.set(...Bk.l), k);
+  camera.position.copy(cp); camera.position.y += 0.03 * Math.sin(t * 0.8); camera.lookAt(ct);
+  camera.updateMatrixWorld();
+}
+// packet path along a lane: stations at x, then the join to the work order
+function lanePos(out, z, u) {          // u in [0,1]
+  const xa = X0 + 0.6, xb = XM;
+  if (u < 0.82) { out.set(lerp(xa, xb, u / 0.82), -0.67, z); return out; }
+  const k = (u - 0.82) / 0.18;
+  out.set(lerp(xb, XW - 0.2, k), -0.67 + 0.9 * k * k, lerp(z, 0, k)); return out;
+}
+const wp = new THREE.Vector3();
+function renderAt(t) {
+  cam(t);
+  beltD.material.map.offset.x = -t * 0.6; beltP.material.map.offset.x = -t * 0.6;
+  // raw signal wiggles
+  for (let i = 0; i < sigPts.length; i++) { const x = i / sigPts.length; const ph = (i * 0.37 + t * 6) % 7; sigPts[i].y = 0.2 + 0.08 * Math.sin(i * 1.7 + t * 9) + (ph < 0.5 ? 0.35 * Math.sin(ph * 12) : 0); }
+  setRibbon(sig, sigPts, 0.05);
+
+  // diagnosis packet: 0.5 s -> 3.8 s along the lane, waits, then to the work order at 12.0 s
+  const uD = t < 11.8 ? 0.8 * ease(0.5, 3.8, t) : 0.8 + 0.2 * ease(11.8, 13.0, t);
+  lanePos(pD.position, ZD, uD); pD.rotation.y = t * 1.5; pD.visible = t > 0.4 && t < 13.05;
+  // WDCNN pulse as the packet passes, then the class bars
+  wd.children.forEach((b, i) => { const tt = 1.6 + i * 0.18; b.scale.y = 1 + 0.25 * Math.exp(-Math.abs(t - tt) * 8); });
+  bars.forEach((b, i) => { const h = i === 6 ? 1.1 : 0.12 + 0.12 * ((i * 7) % 5) / 5; const v = Math.max(0.01, h * ease(2.6, 3.4, t)); b.scale.y = v; b.position.y = v / 2; });
+
+  // prognosis packet: 4.5 s -> 7.8 s, waits, then to the work order
+  const uP = t < 11.8 ? 0.8 * ease(4.5, 7.8, t) : 0.8 + 0.2 * ease(11.8, 13.0, t);
+  lanePos(pP.position, ZP, uP); pP.rotation.y = -t * 1.5; pP.visible = t > 4.4 && t < 13.05;
+  hiBars.forEach((b, i) => { const v = 0.25 + 0.6 * Math.abs(Math.sin(i * 1.3 + t * 2.2)) * (0.4 + 0.6 * ((i % 18) / 17)); b.scale.y = v; b.position.y = v / 2; });
+  towers.forEach((g, i) => { const tt = 5.6 + i * 0.12; g.children.forEach((c, k) => c.rotation.y = (t > tt ? Math.sin((t - tt) * 3 + k) * 0.25 * Math.exp(-(t - tt) * 0.8) : 0)); });
+  const r = 1 - 0.78 * ease(6.6, 7.8, t);
+  fill.scale.y = Math.max(0.01, r * 1.5); fill.position.y = 0.1 + fill.scale.y / 2;
+  fill.material.color.setHex(r > 0.5 ? 0x4a9a5a : r > 0.3 ? 0xe0a33a : 0xd2453a);
+
+  // XAI slabs
+  const xo = ease(8.4, 9.2, t);
+  xaiD.visible = xaiP.visible = beamD.visible = beamP.visible = t > 8.4;
+  xaiD.scale.x = xaiP.scale.x = Math.max(0.01, xo);
+  xaiD.material.opacity = xaiP.material.opacity = 0.45 + 0.15 * Math.sin(t * 4);
+  beamD.scale.y = beamP.scale.y = Math.max(0.01, ease(9.0, 9.6, t)); beamD.position.y = beamP.position.y = 1.45 - beamD.scale.y / 2;
+
+  // paper fills in when both packets arrive
+  lines.forEach((l, i) => { l.scale.x = Math.max(0.01, ease(13.0 + i * 0.12, 13.3 + i * 0.12, t)); l.material.color.setHex(i < 3 ? 0x2f6fb0 : 0xe08a2a); });
+  paper.position.y = 0.95 + 0.04 * Math.exp(-Math.max(0, t - 13.0) * 5) * (t > 13.0);
+
+  // labels
+  const sD = t > 0.6 && t < 4.4, sP = t > 4.6 && t < 8.3;
+  wp.set(-4.2, 0.9, ZD); tRaw.at(camera, wp, sD, 0, 0); tRaw.opacity(smooth(0.6, 1.0, t));
+  wp.set(-0.9, 1.1, ZD); tWd.at(camera, wp, sD && t > 1.4, 0, 0); tWd.opacity(smooth(1.4, 1.8, t));
+  wp.set(1.9, 0.55, ZD); tCls.at(camera, wp, sD && t > 2.8, 0, 0); tCls.opacity(smooth(2.8, 3.2, t));
+  wp.set(-4.2, 0.35, ZP); tHi.at(camera, wp, sP, 0, 0); tHi.opacity(smooth(4.6, 5.0, t));
+  wp.set(-0.9, 0.65, ZP); tBb.at(camera, wp, sP && t > 5.5, 0, 0); tBb.opacity(smooth(5.5, 5.9, t));
+  wp.set(1.9, 1.0, ZP); tRul.at(camera, wp, sP && t > 6.6, 0, 0); tRul.opacity(smooth(6.6, 7.0, t));
+  wp.set(0.5, 1.55, ZD); tXD.at(camera, wp, t > 9.2 && t < 11.8, 0, 0); tXD.opacity(smooth(9.2, 9.6, t));
+  wp.set(0.5, 1.55, ZP); tXP.at(camera, wp, t > 9.4 && t < 11.8, 0, 0); tXP.opacity(smooth(9.4, 9.8, t));
+  WO.localToWorld(wp.set(0, 2.0, 0)); tWO.at(camera, wp, t > 13.2, 0, 0); tWO.opacity(smooth(13.2, 13.7, t));
+
+  renderer.render(scene, camera);
+  caps(t);
+}
+run(renderAt);
+</script>
+</div>
+</body></html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="18">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Alur prognosis: dari rekaman ke SAE-BPFx</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* How run-to-failure data (PHM2012, XJTU-SY) is fed to the model and turned into an explanation.
+   Sources:
+   - 36 HI features per recording = 18 per channel (9 time-domain + 9 frequency-domain), MinMax scaler fitted on train bearings only,
+     exponential smoothing: research/Mamba-xLSTM/src/mxlstm/data/hi.py and the run's hi_scaler.json.
+   - window_length 64 for PHM2012 (configs/data/phm2012.yaml; XJTU-SY uses 32, configs/data/xjtu_sy_available_full.yaml).
+   - RUL target as a fraction falling linearly from 1 to 0: src/mxlstm/data/labels.py (label_scheme: linear).
+   - d_model 128, d_latent 1.024, k 51, threshold 0,3, frequencies BPFO / BPFI / BSF / FTF:
+     results/journal_q2/cross_arch/mamba_xlstm_net_phm2012.json and results/bpfx_mapping/phm2012_bpfx_results.json.
+   Grid patterns, traces and which cells light up are illustrative; no hit count is shown here (scene 08 has it). */
+(function () {
+const { tl, el, g, text, draw, show, pop, captions, done, rnd, gsap } = M;
+const INK = '#16284B', GOLD = '#B8923B';
+function box(x, y, w, h, at) { const b = g(); el('rect', { x, y: y - h / 2, width: w, height: h, rx: 14, class: 's f-bg' }, b); pop(b, at); return b; }
+function label(b, cx, y, main, sub, sub2) { text(cx, y, main, 'ink', b, 'middle'); if (sub) text(cx, y + 34, sub, 'sm', b, 'middle'); if (sub2) text(cx, y + 64, sub2, 'sm', b, 'middle'); }
+const link = (x1, y1, x2, y2, at) => draw(el('line', { x1, y1, x2, y2, class: 's thin' }), at, .35);
+// ---------------- row 1: prediction ----------------
+const Y1 = 330, W = 250, H = 160, X = [150, 475, 800, 1125, 1450], T = [0.5, 1.6, 3.4, 6.2, 7.2];
+text(150, Y1 - H / 2 - 28, 'prediksi', 'gold'); show(M.svg.lastChild, 0.3);
+const b = X.map((x, i) => { if (i) link(X[i - 1] + W, Y1, x, Y1, T[i] - .35); return box(x, Y1, W, H, T[i]); });
+const ly = Y1 + H / 2 + 44;
+// recordings: short bursts, growing
+for (let k = 0; k < 5; k++) { let d = ''; const x0 = X[0] + 22 + k * 44, amp = 6 + 9 * k; for (let i = 0; i <= 14; i++) d += (i ? 'L' : 'M') + (x0 + i * 2).toFixed(1) + ',' + (Y1 + (rnd() - .5) * 2 * amp).toFixed(1); const pth = el('path', { d, class: 's thin' }, b[0]); tl.fromTo(pth, { opacity: 0 }, { opacity: 1, duration: .2 }, 0.8 + k * .12); }
+label(b[0], X[0] + W / 2, ly, 'rekaman berkala', 'dua channel');
+// 36 features: 2 channels x 18
+const cells = [];
+for (let r = 0; r < 4; r++) for (let c2 = 0; c2 < 9; c2++) { const ce = el('rect', { x: X[1] + 28 + c2 * 22, y: Y1 - 50 + r * 24 + (r > 1 ? 10 : 0), width: 17, height: 17, rx: 2, fill: INK, opacity: 0 }, b[1]); cells.push(ce); tl.to(ce, { opacity: .15 + .85 * rnd(), duration: .2 }, 2.0 + (r * 9 + c2) * .025); }
+label(b[1], X[1] + W / 2, ly, '36 feature HI', '18 per channel,', 'skala dari bearing latih');
+// the window: a long matrix of recordings, a gold frame slides to the newest 64
+const MX = X[2] + 20, MW = W - 40, MY = Y1 - 50, MH = 100, NC = 30;
+for (let c2 = 0; c2 < NC; c2++) { const col = g({}, b[2]); for (let r = 0; r < 6; r++) el('rect', { x: MX + c2 * (MW / NC), y: MY + r * (MH / 6), width: MW / NC - 1.5, height: MH / 6 - 1.5, fill: INK, opacity: .1 + .8 * rnd() * (.35 + .65 * c2 / NC) }, col); tl.fromTo(col, { opacity: 0 }, { opacity: 1, duration: .15 }, 3.8 + c2 * .04); }
+const wf = el('rect', { x: MX - 3, y: MY - 8, width: MW * .34, height: MH + 14, rx: 5, class: 's thin gold', opacity: 0 }, b[2]);
+tl.to(wf, { opacity: 1, duration: .2 }, 4.2); tl.to(wf, { attr: { x: MX + MW * .66 }, duration: 1.3, ease: 'power1.inOut' }, 4.4);
+label(b[2], X[2] + W / 2, ly, 'window 64 × 36', '64 rekaman terakhir', '(PHM2012)');
+// backbone
+[0, 1, 2].forEach((i) => { const r = el('rect', { x: X[3] + 45, y: Y1 - 58 + i * 42, width: 160, height: 32, rx: 8, class: 's thin' }, b[3]); tl.fromTo(r, { opacity: .15 }, { opacity: 1, duration: .25 }, 6.5 + i * .15); });
+label(b[3], X[3] + W / 2, ly, 'backbone RUL');
+// RUL
+el('path', { d: `M${X[4] + 40},${Y1 - 58} V${Y1 + 52} H${X[4] + 215}`, class: 's thin', style: 'stroke:#8C93A1' }, b[4]);
+draw(el('path', { d: `M${X[4] + 40},${Y1 - 46} C${X[4] + 110},${Y1 - 40} ${X[4] + 150},${Y1 + 10} ${X[4] + 205},${Y1 + 50}`, class: 's' }, b[4]), 7.7, .9);
+label(b[4], X[4] + W / 2, ly, 'estimasi RUL', 'fraksi 1 ke 0');
+// ---------------- row 2: explanation ----------------
+const Y2 = 700, W2 = 340, H2 = 200, X2 = [150, 577, 1004, 1431], T2 = [9.4, 10.9, 12.6, 15.4];
+const ex = text(150, Y2 - H2 / 2 - 28, 'penjelasan', 'gold'); show(ex, 9.0);
+show(el('path', { d: `M${X[3] + W / 2},${Y1 + H / 2 + 62} V${Y2 - H2 / 2 - 60} H${X2[0] + W2 / 2 + 120} V${Y2 - H2 / 2}`, class: 's thin dash' }), 8.9, .5);
+const c = X2.map((x, i) => { if (i) link(X2[i - 1] + W2, Y2, x, Y2, T2[i] - .35); return box(x, Y2, W2, H2, T2[i]); });
+const ly2 = Y2 + H2 / 2 + 44;
+// hidden state: 16 x 8, all active
+for (let r = 0; r < 8; r++) for (let q = 0; q < 16; q++) { const ce = el('rect', { x: X2[0] + 42 + q * 16, y: Y2 - 66 + r * 16.5, width: 13, height: 13, rx: 2, fill: INK, opacity: 0 }, c[0]); tl.to(ce, { opacity: .3 + .7 * rnd(), duration: .2 }, 9.8 + (r * 16 + q) * .004); }
+label(c[0], X2[0] + W2 / 2, ly2, 'hidden state', 'd = 128, semua aktif');
+// sparse autoencoder: 32 x 32, 51 lit
+const lat = [], pick = new Set(); while (pick.size < 51) pick.add(Math.floor(rnd() * 1024));
+for (let r = 0; r < 32; r++) for (let q = 0; q < 32; q++) { const id = r * 32 + q, on = pick.has(id); const ce = el('rect', { x: X2[1] + 82 + q * 5.5, y: Y2 - 88 + r * 5.5, width: 4.5, height: 4.5, fill: INK, opacity: .1 }, c[1]); lat.push(ce); if (on) tl.to(ce, { opacity: 1, duration: .25 }, 11.4 + rnd() * .6); }
+label(c[1], X2[1] + W2 / 2, ly2, 'sparse autoencoder', 'top-k: 1.024 latent feature,', '51 aktif');
+// compare one feature with the envelope amplitude at a fault frequency
+const tx = X2[2] + 30, tw = W2 - 60, curve = (off, wob, cls) => { let d = ''; for (let i = 0; i <= 70; i++) { const u = i / 70; d += (i ? 'L' : 'M') + (tx + u * tw).toFixed(1) + ',' + (Y2 + off - 62 * Math.pow(u, 2.4) + (rnd() - .5) * wob).toFixed(1); } return el('path', { d, class: cls }, c[2]); };
+el('line', { x1: tx, y1: Y2 + 76, x2: tx + tw, y2: Y2 + 76, class: 'grid' }, c[2]);
+draw(curve(66, 7, 's thin'), 13.0, .9); draw(curve(52, 9, 's thin gold'), 13.5, .9);
+text(tx, Y2 - 62, 'amplitudo envelope', 'sm', c[2]);
+const fa = text(tx, Y2 - 32, 'aktivasi satu feature', 'sm', c[2]); fa.setAttribute('style', 'fill:#B8923B');
+label(c[2], X2[2] + W2 / 2, ly2, 'korelasi fisika bearing', 'BPFO, BPFI, BSF, FTF', '|r| 0,30 atau lebih = cocok');
+// SAE-BPFx: the matching features stay lit in gold
+const hit = new Set(); [...pick].slice(0, 9).forEach((i) => hit.add(i));
+for (let r = 0; r < 32; r++) for (let q = 0; q < 32; q++) { const id = r * 32 + q; const ce = el('rect', { x: X2[3] + 82 + q * 5.5, y: Y2 - 88 + r * 5.5, width: 4.5, height: 4.5, fill: hit.has(id) ? GOLD : INK, opacity: .1 }, c[3]); if (hit.has(id)) { gsap.set(ce, { transformOrigin: '50% 50%' }); tl.to(ce, { opacity: 1, scale: 2.2, duration: .3, ease: 'back.out(2)' }, 15.9 + rnd() * .7); } }
+label(c[3], X2[3] + W2 / 2, ly2, 'SAE-BPFx', 'feature yang mengikuti', 'frekuensi cacat');
+// ---------------- the packet ----------------
+const p = el('circle', { cx: X[0] - 30, cy: Y1, r: 13, class: 'f-ink', opacity: 0 });
+tl.to(p, { opacity: 1, duration: .2 }, 0.4);
+const leave1 = [1.2, 3.0, 5.8, 6.85, 8.6];
+X.forEach((x, i) => { if (i < 4) tl.to(p, { attr: { cx: X[i + 1] }, duration: .4, ease: 'power1.inOut' }, leave1[i]); });
+tl.to(p, { attr: { cx: X[0] }, duration: .3 }, 0.5);
+tl.to(p, { opacity: 0, duration: .2 }, 8.6); tl.set(p, { attr: { cx: X2[0], cy: Y2 } }, 8.9); tl.to(p, { opacity: 1, duration: .2 }, 9.4);
+X2.forEach((x, i) => { if (i < 3) tl.to(p, { attr: { cx: X2[i + 1] }, duration: .4, ease: 'power1.inOut' }, T2[i + 1] - .4); });
+tl.to(p, { attr: { cx: X2[3] + W2 }, duration: .5, ease: 'power1.inOut' }, 17.0);
+captions([
+  [0.3, 3.3, 'Setiap rekaman diringkas menjadi 36 feature HI'],
+  [3.3, 6.1, 'Model membaca window 64 rekaman terakhir'],
+  [6.1, 9.0, 'Backbone mengeluarkan estimasi RUL'],
+  [9.0, 12.5, 'Hidden state diurai menjadi latent feature yang jarang aktif'],
+  [12.5, 15.3, 'Tiap feature dibandingkan dengan frekuensi cacat bearing'],
+  [15.3, 18, 'Feature yang cocok membentuk SAE-BPFx'],
+]);
+done();
+})();
+</script>
+</div></body></html>

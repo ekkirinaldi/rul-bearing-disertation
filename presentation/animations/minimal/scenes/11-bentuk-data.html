@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="16">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Bentuk data pada tiga dataset</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* What each dataset looks like as recorded. Signal shapes are illustrative; the facts are from the code:
+   CWRU: 48 kHz drive-end accelerometer, 10 classes (Normal + Ball / Inner Race / Outer Race at 0,007 / 0,014 / 0,021 inch),
+     non-overlapping segments of 2.048 points, 230 per class -- research/notebooks/Journal1_Fault Signature Maps.ipynb (Methodology, steps 1-2).
+   PHM2012: 25.600 Hz, 2.560 samples per acquisition (0,1 s), one acquisition every 10 s, horizontal + vertical channel --
+     research/Mamba-xLSTM/src/mxlstm/data/adapters.py (_PHM_FS, _PHM_SAMPLES, _PHM_INTERVAL_S); 17 bearings = 7 + 2 + 8 in configs/data/phm2012.yaml.
+   XJTU-SY: 25.600 Hz, 32.768 samples per acquisition (1,28 s), one every 60 s, horizontal + vertical --
+     adapters.py (_XJTU_FS, _XJTU_SAMPLES, _XJTU_INTERVAL_S); 15 bearings = 9 + 3 + 3 in configs/data/xjtu_sy_available_full.yaml. */
+(function () {
+const { tl, el, g, text, show, pop, captions, done, rnd, gsap } = M;
+const LX = 120, SX0 = 720, SX1 = 1780, ROWS = [250, 525, 790];
+function head(y, name, task, l1, l2, at) {
+  const h = g();
+  const n = text(LX, y - 30, name, 'big', h); n.setAttribute('style', 'font-size:48px');
+  text(LX, y + 12, task, 'gold', h);
+  text(LX, y + 56, l1, 'sm', h); text(LX, y + 90, l2, 'sm', h);
+  gsap.set(h, { opacity: 0, x: -20 }); tl.to(h, { opacity: 1, x: 0, duration: .45, ease: 'power2.out' }, at);
+}
+const noise = (amp) => (rnd() - .5) * 2 * amp;
+// ---------- CWRU: one long recording cut into equal segments ----------
+{
+  const y = ROWS[0], N = 8, W = 120, T0 = 0.4;
+  head(y, 'CWRU', 'diagnosis', 'satu rekaman kontinu per kondisi', '48 kHz, 10 kondisi, 230 segmen per kelas', T0);
+  const segs = [];
+  for (let s = 0; s < N; s++) {
+    let d = '';
+    for (let i = 0; i <= 60; i++) {
+      const u = (s + i / 60), k = (u * 1.7) % 1;                      // repeating impacts across the whole trace
+      d += (i ? 'L' : 'M') + (SX0 + (s + i / 60) * W).toFixed(1) + ',' + (y - 62 * Math.exp(-k * 6) * Math.sin(k * 46) + noise(7)).toFixed(1);
+    }
+    const sg = g(); segs.push(sg); el('path', { d, class: 's thin' }, sg);
+  }
+  const cover = el('rect', { x: SX0 - 6, y: y - 90, width: N * W + 20, height: 180, class: 'f-bg' });
+  tl.to(cover, { attr: { x: SX0 + N * W + 10, width: 0 }, duration: 1.6, ease: 'power1.inOut' }, T0 + .5);
+  // the cut: segments slide apart
+  segs.forEach((sg, i) => tl.to(sg, { x: i * 14, duration: .5, ease: 'power2.out' }, T0 + 2.5 + i * .05));
+  const k = 3, bx = SX0 + k * W + k * 14;
+  tl.to(segs[k].firstChild, { stroke: '#B8923B', duration: .3 }, T0 + 3.4);
+  const br = g(); el('path', { d: `M${bx},${y + 84} v14 H${bx + W} v-14`, class: 's thin gold' }, br);
+  text(bx + W / 2, y + 128, 'satu segmen = 2.048 titik', 'gold', br, 'middle'); show(br, T0 + 3.5);
+}
+// ---------- run-to-failure: short snapshots at a fixed interval, two channels ----------
+function bursts(y, T0, name, l1, l2, nB, bw, gap) {
+  head(y, name, 'prognosis', l1, l2, T0);
+  const ch = g(); text(SX0 - 16, y - 32, 'horizontal', 'sm', ch, 'end'); text(SX0 - 16, y + 52, 'vertical', 'sm', ch, 'end'); show(ch, T0 + .3);
+  const ax = el('line', { x1: SX0, y1: y + 104, x2: SX0, y2: y + 104, class: 'grid' });
+  tl.to(ax, { attr: { x2: SX1 }, duration: .6, ease: 'power2.out' }, T0 + .3);
+  const step = (SX1 - SX0 - bw) / (nB - 1), xs = [];
+  for (let b = 0; b < nB; b++) {
+    const x = SX0 + b * step, amp = 5 + 33 * Math.pow(b / (nB - 1), 2.6), bg = g(); xs.push(x);
+    [-42, 42].forEach((dy, c) => {
+      let d = ''; const n = Math.round(bw / 2.2);
+      for (let i = 0; i <= n; i++) d += (i ? 'L' : 'M') + (x + i * bw / n).toFixed(1) + ',' + (y + dy + noise(amp * (c ? .8 : 1))).toFixed(1);
+      el('path', { d, class: 's thin' + (b == nB - 1 ? ' red' : '') }, bg);
+    });
+    pop(bg, T0 + .9 + b * (2.6 / nB), .35);
+  }
+  const gm = g(), gy = y - 86;
+  el('path', { d: `M${xs[0]},${gy + 8} v-16 M${xs[0]},${gy} H${xs[1]} M${xs[1]},${gy + 8} v-16`, class: 's thin gold' }, gm);
+  text(xs[1] + 18, gy + 10, gap, 'gold', gm); show(gm, T0 + 1.6);
+  const f = text(xs[nB - 1] + bw / 2, y - 100, 'gagal', 'red', null, 'middle'); show(f, T0 + 3.7);
+  const w = text(SX0, y + 132, 'waktu operasi', 'sm'); show(w, T0 + .6);
+}
+bursts(ROWS[1], 5.4, 'PHM2012', '17 bearing, dijalankan sampai gagal', '25,6 kHz, 2.560 titik = 0,1 detik', 9, 44, 'tiap 10 detik');
+bursts(ROWS[2], 10.4, 'XJTU-SY', '15 bearing, dijalankan sampai gagal', '25,6 kHz, 32.768 titik = 1,28 detik', 6, 96, 'tiap 60 detik');
+captions([
+  [0.3, 5.3, 'CWRU: satu rekaman panjang dipotong menjadi segmen'],
+  [5.3, 10.3, 'PHM2012: potongan singkat tiap 10 detik sampai bearing gagal'],
+  [10.3, 16, 'XJTU-SY: pola yang sama, satu potongan tiap 60 detik'],
+]);
+done();
+})();
+</script>
+</div></body></html>

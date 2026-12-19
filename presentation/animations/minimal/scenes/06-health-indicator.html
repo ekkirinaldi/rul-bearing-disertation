@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Health indicator dan window RUL</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Sources (PHM2012, bearing 1_3):
+   - research/inference-engine/runs/phm2012__1_3__20260628_152856.json: 2.375 recordings, interval 10 s,
+     36 feature_names (per channel 9 time-domain td_* + 9 frequency-domain fd_*; c0 horizontal, c1 vertical),
+     window_length 64. DATA.board = hi_scaled averaged in 60 equal blocks of recordings, each feature stretched
+     to its own min..max for display only (digit 0..9). DATA.rms = hi.rms_h in the same 60 blocks (g).
+   - RUL target falls linearly from 1 to 0: gt_rul in the same run (research/Mamba-xLSTM/src/mxlstm/data/labels.py). */
+(function () {
+const { tl, el, g, text, draw, show, hide, captions, clock, done, clamp, smooth, id } = M;
+const DATA = {"board": ["000900000676500000000900000999900000", "000920110898700000000920110999900000", "000910000898700000000900000999900000", "000900000898800000000900000999900000", "000900000898800000000900000989900000", "000900000999800000000900000989900000", "000900000999800000000900000989900000", "000900000999900000000900000989900000", "000900000999900000000910000989900000", "000900000999900000000910000989900000", "000900000999900000000900000989900000", "000900000999900000000900000989900000", "000900000999900000000900000989900000", "000910000999900000000900000989900000", "000910000898900000000900000989900000", "000900000898800000000910000989900000", "000900000898900000000900000989900000", "000900000898900000000910000989900000", "000910110898800000000920100989900000", "000910000898900000000920110989900000", "000910110898900000000930110989900000", "000910110898800000000930110989900000", "000910000676700000000930110989900000", "000900000686700000000920110989900000", "000900000676600000000920100989900000", "001820110676700000001930110989900000", "000800000676700000000920110989900000", "000810110676700000001930110989900000", "000810110575600000000920110989900000", "001810110565600000002930110989900000", "000800000464500000000920100989900000", "000900000464500000000920100989900000", "000900000353400000000910000989900000", "000900000353400000000910000989900000", "000800000343400000000910000989900000", "000800000242400000000910000989900000", "000800000232300000000910000989900000", "000800000232300000000910000989900000", "000800000121300000000910000989900000", "000811100121300000000920000989900000", "000800000121200000000910000999900000", "000711110111200000016464650777700000", "001721110000100000018385770575600000", "001622220000100000138188880343310000", "012533330000000000246277771121220000", "113443440000000000368089881000030000", "114255550010100000466176552000040001", "116256550010100000465177662000040001", "117175660010100000466188771000030001", "115355550000100000369099981010030001", "115455550000000000358099991010030000", "126167660010000000368099991010030001", "114445440000000000456277762121140001", "127168660000000000246277771343320001", "228178770000000000359099991131220000", "225357550000000000247288891343320000", "226256550000000000246377771353420000", "349099991121210000354476662343330011", "458289882222221101353674441565520011", "995559569333499999991732229343399999"], "rms": [0.397, 0.379, 0.37, 0.375, 0.379, 0.366, 0.385, 0.367, 0.363, 0.377, 0.355, 0.367, 0.347, 0.358, 0.358, 0.361, 0.347, 0.346, 0.347, 0.35, 0.347, 0.355, 0.356, 0.351, 0.358, 0.364, 0.36, 0.375, 0.378, 0.391, 0.395, 0.402, 0.419, 0.436, 0.464, 0.483, 0.509, 0.535, 0.572, 0.595, 0.631, 0.666, 0.711, 0.77, 0.842, 0.848, 0.92, 0.96, 0.945, 1.021, 1.053, 1.115, 1.081, 1.385, 1.331, 1.397, 1.459, 2.137, 2.834, 6.445]};
+const C = DATA.board.length, R = 36, NREC = 2375;
+// ---- left: bearing with two accelerometers
+const BX = 330, BY = 370;
+text(BX, 180, 'bearing uji, dua accelerometer', '', null, 'middle');
+el('circle', { cx: BX, cy: BY, r: 120, class: 's' });
+el('circle', { cx: BX, cy: BY, r: 52, class: 's' });
+el('circle', { cx: BX, cy: BY, r: 10, class: 'f-ink' });
+const balls = []; for (let i = 0; i < 8; i++) balls.push(el('circle', { r: 24, class: 's thin f-bg' }));
+el('rect', { x: BX - 24, y: BY - 172, width: 48, height: 40, rx: 6, class: 's gold f-bg' });       // vertical sensor (top)
+el('rect', { x: BX + 132, y: BY - 24, width: 40, height: 48, rx: 6, class: 's gold f-bg' });       // horizontal sensor (side)
+text(BX + 40, BY - 142, 'vertikal', 'gold');
+text(BX + 188, BY + 10, 'horizontal', 'gold');
+// two live traces
+const TX0 = 150, TX1 = 540, TH = 610, TV = 730;
+text(120, TH + 9, 'H', 'ink'); text(120, TV + 9, 'V', 'ink');
+const trH = el('path', { class: 's thin' }), trV = el('path', { class: 's thin' });
+const cnt = text(BX, 850, '', 'ink', null, 'middle');
+text(BX, 888, 'satu rekaman tiap 10 detik', 'sm', null, 'middle');
+// ---- right: HI board (columns = time, rows = 36 features)
+const X0 = 700, CW = 15, Y0 = 220, RH = 10, BW = C * CW, BH = R * RH;
+const head = text(X0, 190, '36 feature = 2 channel × (9 time-domain + 9 frequency-domain)', '');
+el('rect', { x: X0, y: Y0, width: BW, height: BH, class: 'grid' });
+const empty = text(X0 + BW / 2, Y0 + BH / 2 + 10, 'papan health indicator (HI), masih kosong', 'sm', null, 'middle'); hide(empty, 4.0);
+const cols = [];
+for (let c = 0; c < C; c++) {
+  const gc = g({ opacity: 0 });
+  for (let r = 0; r < R; r++) {
+    const v = +DATA.board[c][r] / 9;
+    el('rect', { x: X0 + c * CW + 1, y: Y0 + r * RH + 1, width: CW - 2, height: RH - 2, class: 'f-ink', opacity: (.06 + .94 * v).toFixed(2) }, gc);
+  }
+  cols.push(gc);
+}
+el('line', { x1: X0, y1: Y0 + BH / 2, x2: X0 + BW, y2: Y0 + BH / 2, stroke: '#fff', 'stroke-width': 4 });
+const lab = g();
+text(X0 + BW + 22, Y0 + BH / 4 - 6, 'horizontal', 'ink', lab); text(X0 + BW + 22, Y0 + BH / 4 + 28, '18 feature', 'sm', lab);
+text(X0 + BW + 22, Y0 + 3 * BH / 4 - 6, 'vertikal', 'ink', lab); text(X0 + BW + 22, Y0 + 3 * BH / 4 + 28, '18 feature', 'sm', lab);
+show(head, 3.7); show(lab, 3.9);
+// packet travelling from the sensors to the column being filled
+const pkt = el('circle', { r: 10, class: 'f-gold', opacity: 0 });
+// ---- sliding window (true scale: 64 of 2.375 recordings)
+const WW = 64 / NREC * BW;
+const win = el('rect', { x: X0, y: Y0 - 8, width: WW, height: BH + 16, rx: 4, class: 's gold', opacity: 0 });
+const wlab = text(X0, Y0 + BH + 48, 'window 64 rekaman × 36 feature', 'gold', null, 'middle'); wlab.setAttribute('opacity', 0);
+// ---- RUL target
+const CY1 = 690, CY0 = 870;
+const ax = g();
+el('path', { d: `M${X0},${CY1 - 16} V${CY0} H${X0 + BW}`, class: 's thin' }, ax);
+text(X0 - 16, CY1 + 10, '1', 'ink', ax, 'end'); text(X0 - 16, CY0 + 6, '0', 'ink', ax, 'end');
+text(X0 + BW + 22, CY0 + 6, 'gagal', 'sm', ax);
+text(X0 + 24, CY0 - 22, 'target: fraksi RUL', '', ax);
+show(ax, 11.0);
+const target = el('line', { x1: X0, y1: CY1, x2: X0 + BW, y2: CY0, class: 's' }); draw(target, 11.4, 1.3);
+const drop = el('line', { class: 's gold thin dash', opacity: 0 });
+const dot = el('circle', { r: 12, class: 'f-gold', opacity: 0 });
+const read = text(0, 0, '', 'gold'); read.setAttribute('opacity', 0);
+const f2 = id(2), f0 = id(0);
+const rmsMax = Math.max(...DATA.rms);
+function trace(p, y, t, amp, ph) {
+  let d = '';
+  for (let i = 0; i <= 130; i++) {
+    const u = i / 130, x = TX0 + u * (TX1 - TX0);
+    const v = Math.sin(u * 61 + t * 9 + ph) * .5 + Math.sin(u * 143 - t * 13 + ph * 2) * .3 + Math.sin(u * 23 + t * 5) * .2;
+    d += (i ? 'L' : 'M') + x.toFixed(1) + ',' + (y + amp * v).toFixed(1);
+  }
+  p.setAttribute('d', d);
+}
+clock((t) => {
+  balls.forEach((b, i) => { const a = i * Math.PI / 4 + t * 1.3; b.setAttribute('cx', BX + 86 * Math.cos(a)); b.setAttribute('cy', BY + 86 * Math.sin(a)); });
+  // life progress: the whole run is recorded between 4.2 s and 7.2 s
+  const life = clamp((t - 4.2) / 3.0, 0, 1);
+  const k = Math.min(C - 1, Math.floor(life * C));
+  const amp = 9 + 44 * Math.sqrt(DATA.rms[k] / rmsMax);
+  trace(trH, TH, t, amp, 0); trace(trV, TV, t, amp * .85, 1.7);
+  cnt.textContent = (life > 0 ? f0(Math.max(1, Math.round(life * NREC))) : '0') + ' rekaman';
+  cols.forEach((c, i) => c.setAttribute('opacity', life * C > i ? 1 : 0));
+  if (life > 0 && life < 1) {
+    const u = (t * 2.2) % 1, tx = X0 + (k + .5) * CW, ty = Y0 + BH / 2;
+    pkt.setAttribute('cx', 560 + (tx - 560) * u); pkt.setAttribute('cy', 670 + (ty - 670) * u); pkt.setAttribute('opacity', 1);
+  } else pkt.setAttribute('opacity', 0);
+  // window: slides to 62 % of the run, waits for the target line, then runs to the end
+  const w = t < 11.2 ? .62 * smooth((t - 7.8) / 2.8) : .62 + .38 * smooth((t - 12.9) / 1.6);
+  const wx = X0 + w * (BW - WW);
+  const on = clamp((t - 7.5) / .4, 0, 1);
+  win.setAttribute('x', wx); win.setAttribute('opacity', on);
+  wlab.setAttribute('x', clamp(wx + WW / 2, X0 + 240, X0 + BW - 240)); wlab.setAttribute('opacity', on);
+  const ex = wx + WW, frac = (ex - X0) / BW, ey = CY1 + frac * (CY0 - CY1), on2 = clamp((t - 12.7) / .3, 0, 1);
+  drop.setAttribute('x1', ex); drop.setAttribute('x2', ex); drop.setAttribute('y1', Y0 + BH + 8); drop.setAttribute('y2', ey);
+  dot.setAttribute('cx', ex); dot.setAttribute('cy', ey);
+  drop.setAttribute('opacity', on2); dot.setAttribute('opacity', on2); read.setAttribute('opacity', on2);
+  read.setAttribute('x', ex - 24); read.setAttribute('y', ey - 46); read.setAttribute('text-anchor', 'end');
+  read.textContent = 'RUL ' + f2(Math.max(0, 1 - frac));
+});
+captions([
+  [0.3, 3.6, 'Dua accelerometer merekam bearing sampai gagal'],
+  [3.6, 7.4, 'Setiap rekaman diringkas menjadi 36 feature'],
+  [7.4, 11.0, 'Model membaca window 64 rekaman terakhir'],
+  [11.0, 15, 'Targetnya fraksi RUL, turun lurus dari 1 ke 0'],
+]);
+done();
+})();
+</script>
+</div></body></html>

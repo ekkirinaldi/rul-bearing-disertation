@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<!-- Slide "Model Prognosis" (part 1): from a run-to-failure bearing to the model input and its target.
+     Data and facts (all from code and run outputs, not from slides):
+     - HI per acquisition = 2 channels x (9 time-domain + 9 frequency-domain) = 36 features:
+       research/inference-engine/runs/phm2012__1_3__20260628_152856.json (meta.feature_names, 36 names: td_c0_* x9, fd_c0_* x9, td_c1_* x9, fd_c1_* x9)
+       and research/Mamba-xLSTM/results/runs/20260515_174110_algorithm_comparison_phm2012_mamba_xlstm_net_s42/hi_scaler.json (36 min/max).
+     - Window 64 acquisitions on PHM2012: same run's config.yaml (data.window_length: 64). XJTU-SY uses 32
+       (20260611_104213_algorithm_comparison_xjtusy_mamba_xlstm_net_s42/config.yaml), so this scene says 64.
+     - Bearing 1_3: 2.375 acquisitions, one every 10 s (meta.n_total, meta.interval_s in the replay file above).
+     - Target RUL linear 1 -> 0: config label_scheme: linear; src/mxlstm/data/labels.py RUL[t] = (T-1-t)/(T-1).
+       At the shown window end (acquisition 2.150) the target is 0,0948 -> "0,09" (frames[2149].gt_rul).
+     - Heatmap: real HI of bearing 1_3, exponential smoothing alpha 0,1 (config smoothing_alpha), averaged into 96 columns,
+       then stretched per feature between its 2nd and 98th percentile on this bearing for display only. -->
+<link rel="stylesheet" href="lib/style.css">
+<style>
+.tag-left{transform:translate(-100%,-50%)}
+.tag-white{color:#fff}
+.tag-small{font-size:32px}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, cyl, sphere, ribbon, setRibbon,
+         smooth, ease, lerp, clamp, sign, captions, tag, run } from "./lib/ps1.js";
+
+const HI = ["000f00000aba803200000f00000efef01001", "001f21110cecb03100000f20110efef01011", "001f41330dfdc02100011f41220ffff01021", "001f31220dfdc03000000f20110efef01021", "000f10110dfdd02100000f00000eeee01020", "000f00000dfdd02000000f00000efee01020", "000f01000dedd03000000f00000efee01021", "000f21210efed03000000f10100eeee01020", "000f00000efee02000000f00000eeee01020", "000f00000efee02000000f10000eeee01020", "000f10110efee03000000f10000eeef01020", "001f21220efee02000000f20110feff01021", "000f10000ffff02001000f10100feff01020", "000e00000ffff02000000f10100feff01020", "001e21210ffff02001000f30110feff01021", "000f11110ffff03000000f10000feff00021", "000f10110ffff02000000f10110fdff00020", "000e00000eeef02000000f10000fdff00020", "000f10110eeee02000000f10000feff00020", "000f00000efee02000000f00000fdff00020", "000e10000eeee02000000f10000fdff00020", "001f21210efee02000000f10000feff00020", "001f20110efef01000000f10110fdff00020", "000e20110eeee02000000f10000feff00020", "000f20110dede02000000f20110fdff00020", "000f10100dede01000000f10000fdff00020", "000f20110efef01000000f20110fdff00020", "000e20110efee01000000f10000fdff00010", "001f10110dede01000000f20110fdff00010", "001f30220dede01000000f40210fdff00010", "000e30220dfde01000011f50220fdff00010", "000e20110dede01000001f40210feff00010", "001e31220dede01000001f40220fdff00010", "001e41320dede01000011f50220feff00010", "001e31220dede01010011f61320feff00010", "001e21220bdbc01000012f61320feff00010", "000e10110acab01000001f40210feff00000", "000e10110acab01000001f40220feff00000", "001e20220adac00000001f40220feff00000", "000e101109b9b00000001f30210feff00000", "001e313209c9b00000012f51320feff00000", "002d313209c9b00000012f51320feff00000", "000d10110acab00000001f40220feff00000", "001d212109c9b00010002f51220feff00010", "002d313309c9b00010001f41220feff00010", "001e312208b8a00000001f40220feff00000", "001d212108b8a00000002f41220feff00000", "003e413308b8a00000014f61330feff00000", "001d212107a7900000001f30210feff00000", "000e101107a7900000001f40220feff00000", "000e10110797900000000f30110feff00000", "000e11110696800000000f30110feff00000", "000e10110585800000000f20110feff00000", "100e10110585800000000f20110feff00000", "100e11110575700000000f30110feff00000", "100e11110575700000000f30110eeef00000", "100d11110575700000000f30110feff00000", "110e11110454600000001f20110eeef00000", "110d11110464600000000f10110eeef00000", "110d11110353600000000f20110eeee00000", "111d11110454600000000f30110eeef00000", "111c11110343510000000f20110eeee00000", "211d21220343510000000f20110eeee00000", "211d22221343410000001f30210eeee00000", "211d11111232410000000f20110efee00000", "211d22111232410000012d41220dedd00000", "212c3322123231000024e5c9cb1acab00000", "222b4233112131000024f4d8cb09c9a00000", "222b4333111121000035c5b9bb18b8910001", "323a5344111121000058e2eeee3575531012", "323a544411112100008ab3cdcc5343462027", "33677566111112000089b3caaa6343362125", "336785771111120000cee1efed9111192128", "437697882010121000ded1ddcca0000a3138", "4484a8992131221010eea2a988d0000d414b", "436687882121221011ee84a988d0000e414c", "45e1bbcc2121221111ceb2cdcca0100a4139", "45d1d9cc2131221011dfa2cecca0000b413b", "4476a7992121221011bee0eccc9121194139", "5594a9aa2111121011bef0ffff9121184139", "447887772111121011bde0efff8121173126", "55b3cacb2121131011ced1eedda0201b514c", "55b3cbcc3121131011aef0ffff813118414a", "5595aaaa2010131011eec1ddccd1311c613b", "546788772010130011dc95aa99e4544e514b", "66a3abaa30100310118ab4cbbb757568413b", "89f0ffff5000051011adf1ffff8252386139", "76c3bbbb40100410119cf1efff6363474139", "77b4bcbb40100410118bd3eeff6474575127", "76778a8840000410118ac4cddd7585675138", "77c3abbb40000410117996abbb668667513b", "9af0feff7232275545bc96cbbba5755ab57d", "cff0ffffb3534b7989bd78c999a68669a8bd", "eec4efeed3334ebcccab69b78778a887abc9", "ffa6bebbf5657fffffff3a8555f5856fffff", "ff899faaf6668fffffff2c4433f5856fffff"];
+const WIN = ["545877772010120011dca5aa99e4644e4137", "545887772020120011ca969988d4745c4126", "545877772020120011cb959a99d4644c4127", "545977662020120011ba869989c5755b3127", "544967662010120011aba4acbcb4745a3126", "5449676620201200119a95ababa585593125", "544966552010120011bb959baab4745a3138", "544956552010120011cc859b9ad4644c415f", "544957552010130011cc959caac4544c515f", "545868663010130011dd94acaad3434e616f", "545778663010130011cd94acaac3433e615f", "656779773000031011cda3adbbb2423d625f", "656689883000031011bc94acaaa3534c515f", "65769a883000031011bc94bcaa93433b514d", "6693abaa3000031011cd94acaab3333d515f", "66849c993000041011bdb2cdbba3434c514f", "66949c994000041011acb3ccbb93534a414e", "65849b993000031011acc2dedd946459414c", "65849b993000031011adf0ffee846449413d", "77d0bdcc4000041011bee1eeed93534a413e", "66c1acbb4000041011acd2ddcc846459413c", "66b29baa30000410119bb3bcbb857558413b", "65a39b9930100310118aa5aaaa768667312a", "65948a8930101310118ad3dcdd658567312a", "66a29baa301013101179c4cbcc6686763129", "65a38b99301013101168b5baba5797753128", "65949b99301013101168a6a9aa57a7852127", "65949a99301013101157b6b8a947a7842117", "65949a99301013101168a5b9a95696774128", "65859a99301013101179a5b9995585664128", "6694abaa30100410119aa5a898757569614e", "6693abaa30101410119a95a898846459615e", "65949b99301013101189869887757568514d", "65849a9930101310118997b787668677514b", "65939b9930101310119a87a78795656a725e", "65849b9930101310119ab5baaa856569614c", "6593aaaa3010131011abb4cdcd856568614c", "66b2bebc40101410119aa5bbbc857567514b", "66c2becc40101410118996cabb768677513a", "66c2cecc40100410118aa5dbcc6575676139", "77e0dfee401004101179b4ebdd6585665138", "78f0ffff50100520118ac4eddd6575666139", "78f0ffff40100520118bc3eddd6464576139", "8bf0ffff60000520118bd3feee6575576138", "8af0ffff60000510118cd2ffff6464565137", "8af0ffff60000510119cc2efff6454475138", "8af0ffff6000052011adc2efff735347613a", "8af0ffff6000052011aec2efff834338613a", "8af0ffff6000051011aed1efff7343375139", "89f0ffff50000510119cb3dfef7353475128", "79f0efff50000510118bc3dede6363464127", "78f0efff5000051011acb3cdcd8353375139", "78f0ffff5000052011bda3cecd9242395139", "79f0ffff5000051011adf1feef8242385139", "89f0ffff5000051011aef0ffff8252385138", "78f0ffff5000051011bef0feff9242286139", "78f0ffff5000051011aef0ffff8252286138", "78e0efff5000051011aef0ffff8242285139", "88f0ffff5000051011bff0ffff9141286139", "78e0efef5000051011bff0ffff8141287139", "78e0ffff5000051011bff0ffff814118613a", "78f0ffff4000051011cff0ffff914119813a", "78e0feff4000051011cff0ffff91311a813a", "77d1eeee4000041011dff0ffffb1211c815f"];
+
+reseed(13);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 10, far: 30, fov: 40 });
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.5); key.position.set(-3, 5, 5); scene.add(key);
+
+// ------------------------------------------------------------ room
+const T = {
+  floor: flat(0x4a4f57, 0.08, 32),
+  wall: tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x2c3444, 0.07); for (let x = 0; x < 32; x += 8) for (let y = 0; y < 32; y++) px(g, x, y, col(0x222938)); }),
+  steel: flat(0x9aa3ad, 0.05), dark: flat(0x2b2f36, 0.08), blue: flat(0x3f6d8f, 0.06), grey: flat(0x6c727c, 0.06),
+};
+T.floor.repeat.set(10, 6); T.wall.repeat.set(8, 3);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 16), lam({ map: T.floor })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.75; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 9), lam({ map: T.wall })); wall.position.set(1, 2.3, -4.2); scene.add(wall);
+box(scene, 4.6, 0.25, 2.4, lam({ map: T.dark }), -3.2, -1.45, -0.4);
+
+// ------------------------------------------------------------ PRONOSTIA-like rig: motor, shaft, supports, test bearing, radial load
+const R = new THREE.Group(); R.position.set(-3.2, -1.1, -0.3); scene.add(R);
+box(R, 4.0, 0.16, 1.3, lam({ map: T.grey }), 0, 0, 0);
+const motor = cyl(R, 0.42, 0.42, 1.1, 12, lam({ map: T.blue })); motor.rotation.z = Math.PI / 2; motor.position.set(-1.35, 0.55, 0);
+box(R, 0.9, 0.12, 0.9, lam({ map: T.blue }), -1.35, 0.14, 0);
+const shaft = new THREE.Group(); shaft.position.set(0.25, 0.55, 0); R.add(shaft);
+const sh = cyl(shaft, 0.07, 0.07, 2.4, 8, lam({ map: T.steel })); sh.rotation.z = Math.PI / 2;
+for (let k = 0; k < 4; k++) { const m = box(shaft, 0.05, 0.16, 0.05, lam({ color: 0xe0a33a }), -0.2 + k * 0.45, 0.0, 0.0); m.rotation.x = k; }
+for (const x of [-0.45, 0.55]) { box(R, 0.34, 0.5, 0.6, lam({ map: T.grey }), x, 0.33, 0); cyl(R, 0.2, 0.2, 0.36, 10, lam({ map: T.steel }), x, 0.55, 0).rotation.z = Math.PI / 2; }
+const testH = new THREE.Group(); testH.position.set(1.35, 0.55, 0); R.add(testH);
+const hot = lam({ color: 0xc8ced6, emissive: 0x000000 });
+const th = cyl(testH, 0.34, 0.34, 0.42, 12, hot); th.rotation.z = Math.PI / 2;
+box(R, 0.3, 0.42, 0.5, lam({ map: T.grey }), 1.35, 0.24, 0);
+const jack = cyl(R, 0.12, 0.12, 0.8, 8, lam({ color: 0x8a6a2c }), 1.35, 1.3, 0);          // radial load from above
+box(R, 0.5, 0.12, 0.5, lam({ map: T.dark }), 1.35, 1.75, 0);
+const accH = box(testH, 0.16, 0.16, 0.16, lam({ color: 0xff9a2e }), 0, 0, 0.42);          // horizontal channel
+const accV = box(testH, 0.16, 0.16, 0.16, lam({ color: 0x5bd1ff }), 0.24, 0.36, 0.0);     // vertical channel
+const spark = sphere(testH, 0.3, basic({ color: 0xffd34a, transparent: true }), 0, 0, 0.3, 6);
+const rigSign = sign("PRONOSTIA  BEARING 1-3", { fg: 0xfff21a, bg: 0x101522, height: 0.17 }); rigSign.position.set(0, 1.12, 0.66); R.add(rigSign);
+const sigH = ribbon(scene, Array.from({ length: 40 }, () => ({ x: 0, y: 0, z: 0 })), 0.03, basic({ color: 0xff9a2e }));
+const sigV = ribbon(scene, Array.from({ length: 40 }, () => ({ x: 0, y: 0, z: 0 })), 0.03, basic({ color: 0x5bd1ff }));
+
+// ------------------------------------------------------------ the HI board: one column per acquisition bin, 36 rows
+const NCOL = HI.length, NROW = 36;
+const PAL = [0x101a2e, 0x13243f, 0x162f4f, 0x1a3b5e, 0x1d486a, 0x205674, 0x24647b, 0x2b7480, 0x3a8581, 0x52967c, 0x70a674, 0x93b56a, 0xb8c25e, 0xdcc952, 0xf2b84a, 0xff9a3a];
+const boardTex = tex(NCOL, NROW + 1, () => {});
+const g = boardTex.userData.g;
+boardTex.wrapS = boardTex.wrapT = THREE.ClampToEdgeWrapping;
+let drawn = -1;
+function drawBoard(n) {
+  if (n === drawn) return; drawn = n;
+  px(g, 0, 0, col(0x0a0f1a), NCOL, NROW + 1);
+  for (let c = 0; c < n; c++) {
+    const s = HI[c];
+    for (let r = 0; r < NROW; r++) px(g, c, r + (r >= 18 ? 1 : 0), col(PAL[parseInt(s[r], 16)]));
+  }
+  for (let c = 0; c < NCOL; c++) px(g, c, 18, col(0x000000));
+  boardTex.needsUpdate = true;
+}
+const BW = 4.6, BH = 2.0;
+const BRD = new THREE.Group(); BRD.position.set(2.25, 0.55, -1.2); scene.add(BRD);
+box(BRD, BW + 0.2, BH + 0.2, 0.18, lam({ map: T.dark, color: 0x6c727c }), 0, 0, -0.1);
+const board = new THREE.Mesh(new THREE.PlaneGeometry(BW, BH), basic({ map: boardTex })); BRD.add(board);
+const colX = (c) => -BW / 2 + (c / NCOL) * BW;            // left edge of column c (c may be fractional)
+
+// the window: 64 of 2.375 acquisitions, shown as a frame on the board
+const NACQ = 2375, WLEN = 64, E = 2150;
+const wW = BW * WLEN / NACQ;
+const mWin = basic({ color: 0xfff21a });
+const winF = new THREE.Group(); BRD.add(winF);
+box(winF, 0.03, BH + 0.16, 0.02, mWin, -wW / 2, 0, 0.04); box(winF, 0.03, BH + 0.16, 0.02, mWin, wW / 2, 0, 0.04);
+box(winF, wW + 0.03, 0.03, 0.02, mWin, 0, BH / 2 + 0.08, 0.04); box(winF, wW + 0.03, 0.03, 0.02, mWin, 0, -BH / 2 - 0.08, 0.04);
+
+// the window pulled out and enlarged: 64 x 36, the model input
+const winTex = tex(64, NROW + 1, (gg) => {
+  px(gg, 0, 0, col(0x000000), 64, NROW + 1);
+  for (let c = 0; c < 64; c++) for (let r = 0; r < NROW; r++) px(gg, c, r + (r >= 18 ? 1 : 0), col(PAL[parseInt(WIN[c][r], 16)]));
+});
+winTex.wrapS = winTex.wrapT = THREE.ClampToEdgeWrapping;
+const ZW = 2.3, ZH = 1.45;
+const zoom = new THREE.Group(); scene.add(zoom);
+box(zoom, ZW + 0.12, ZH + 0.12, 0.06, basic({ color: 0xfff21a }), 0, 0, -0.04);
+zoom.add(new THREE.Mesh(new THREE.PlaneGeometry(ZW, ZH), basic({ map: winTex })));
+
+// RUL target below the board: a straight line 1 -> 0 over the life
+const RL = new THREE.Group(); RL.position.set(2.25, -1.0, -1.2); scene.add(RL);
+const RH2 = 0.75;
+box(RL, BW + 0.2, RH2 + 0.3, 0.12, lam({ map: T.dark, color: 0x50565f }), 0, 0, -0.08);
+box(RL, BW, 0.02, 0.01, basic({ color: 0x3b4352 }), 0, -RH2 / 2, 0.0);
+const NL = 60;
+const rulLine = ribbon(RL, Array.from({ length: NL }, () => ({ x: 0, y: 0, z: 0.02 })), 0.035, basic({ color: 0x7dffa8 }));
+const rpts = Array.from({ length: NL }, () => ({ x: 0, y: 0, z: 0.02 }));
+const dot = sphere(RL, 0.07, basic({ color: 0xfff21a }), 0, 0, 0.05, 6);
+const yR = (v) => -RH2 / 2 + v * RH2;
+
+// ------------------------------------------------------------ text
+const tH = tag("18 feature channel horizontal", "tag tag-small tag-left");
+const tV = tag("18 feature channel vertical", "tag tag-small tag-left");
+const tCol = tag("1 kolom = rekaman tiap 10 detik", "tag tag-white tag-small");
+const tAcq = tag("2.375 rekaman sampai gagal", "tag tag-orange tag-small");
+const tWin = tag("window 64 rekaman", "tag");
+const tZoom = tag("input model: 64 &times; 36", "tag tag-big");
+const tOne = tag("RUL 1", "tag tag-white tag-small tag-left");
+const tZero = tag("0", "tag tag-white tag-small");
+const tTgt = tag("target RUL = <b>0,09</b>", "tag");
+const caps = captions([
+  { text: "dua accelerometer merekam bearing sampai gagal", from: 0.4, to: 3.8 },
+  { text: "tiap rekaman diringkas jadi 36 feature HI", from: 3.8, to: 7.6 },
+  { text: "model membaca window 64 rekaman terakhir", from: 7.6, to: 11.2 },
+  { text: "targetnya fraksi RUL, turun lurus dari 1 ke 0", from: 11.2, to: 15.1 },
+]);
+
+// ------------------------------------------------------------ camera path
+const C = [
+  { t: 0.0, p: [-3.0, 0.6, 3.4], l: [-3.0, -0.55, -0.3] },
+  { t: 3.6, p: [-1.4, 0.75, 6.0], l: [-0.4, -0.1, -0.6] },
+  { t: 6.4, p: [1.9, 0.5, 6.1], l: [2.1, 0.15, -1.0] },
+  { t: 10.0, p: [2.2, 0.35, 5.3], l: [2.3, 0.0, -0.9] },
+  { t: 15.0, p: [2.15, 0.1, 5.5], l: [2.25, -0.25, -1.0] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const A = C[i], Bk = C[i + 1], k = smooth(A.t, Bk.t, t);
+  cp.set(...A.p).lerp(b3.set(...Bk.p), k); ct.set(...A.l).lerp(a3.set(...Bk.l), k);
+  camera.position.copy(cp); camera.position.y += 0.03 * Math.sin(t * 0.9); camera.lookAt(ct);
+}
+
+const FILL0 = 0.6, FILL1 = 7.6;               // board fills over the bearing's life
+const wp = new THREE.Vector3(), wq = new THREE.Vector3();
+const sp = Array.from({ length: 40 }, () => ({ x: 0, y: 0, z: 0 }));
+function wiggle(rib, base, amp, t, ph) {
+  for (let i = 0; i < 40; i++) {
+    const k = i / 39;
+    sp[i].x = base.x + k * 1.1; sp[i].y = base.y + amp * Math.sin(k * 40 + t * 30 + ph) * Math.sin(k * 3.1) + amp * 0.6 * Math.sin(k * 91 + t * 47); sp[i].z = base.z;
+  }
+  setRibbon(rib, sp, 0.03);
+}
+function renderAt(t) {
+  cam(t);
+  const life = clamp((t - FILL0) / (FILL1 - FILL0), 0, 1);
+  shaft.rotation.x = t * 14;
+  // the test bearing heats up late in life, as the HI does
+  const heat = Math.pow(life, 3);
+  hot.emissive.setRGB(0.55 * heat, 0.16 * heat, 0.02 * heat);
+  const fail = t >= FILL1 && t < FILL1 + 0.9;
+  spark.material.opacity = fail ? Math.exp(-(t - FILL1) * 4) : 0; spark.scale.setScalar(1 + 2.5 * (t - FILL1));
+  testH.position.y = 0.55 + (life < 1 ? 0.004 * (0.3 + 3 * heat) * Math.sin(t * 80) : 0);
+  // live signal ribbons next to the sensors (amplitude grows with life)
+  const amp = 0.04 + 0.28 * heat;
+  testH.localToWorld(wp.set(0.25, 0.0, 0.5)); wiggle(sigH, wp, life < 1 ? amp : 0.0, t, 0);
+  testH.localToWorld(wq.set(0.45, 0.42, 0.1)); wiggle(sigV, wq, life < 1 ? amp * 0.7 : 0.0, t, 1.7);
+  sigH.visible = sigV.visible = t < 7.0;
+
+  drawBoard(Math.round(life * NCOL));
+
+  // labels on the board
+  BRD.localToWorld(wp.set(-BW / 2 - 0.12, BH / 4, 0)); tH.at(camera, wp, t > 4.0 && t < 7.6); tH.opacity(smooth(4.0, 4.4, t));
+  BRD.localToWorld(wp.set(-BW / 2 - 0.12, -BH / 4, 0)); tV.at(camera, wp, t > 4.4 && t < 7.6); tV.opacity(smooth(4.4, 4.8, t));
+  BRD.localToWorld(wp.set(0, -BH / 2 - 0.12, 0)); tCol.at(camera, wp, t > 5.0 && t < 6.5, 0, 40);
+  BRD.localToWorld(wp.set(0, -BH / 2 - 0.12, 0)); tAcq.at(camera, wp, t > 6.5 && t < 7.8, 0, 40);
+  
+
+  // window: slides in from earlier in life, settles at acquisition E
+  const wC = lerp(1700, E, ease(7.8, 9.0, t)) - WLEN / 2;
+  winF.position.set(-BW / 2 + (wC / NACQ) * BW, 0, 0);
+  winF.visible = t > 7.8;
+  BRD.localToWorld(wp.set(winF.position.x, BH / 2 + 0.12, 0)); tWin.at(camera, wp, t > 7.9 && t < 9.4, 0, -6);
+  // pull the window out and enlarge it in front of the board
+  const pz = ease(9.0, 10.0, t);
+  BRD.localToWorld(wp.set(winF.position.x, 0, 0.05));
+  zoom.position.set(lerp(wp.x, 1.1, pz), lerp(wp.y, 0.55, pz), lerp(wp.z, -0.1, pz));
+  zoom.scale.set(lerp(wW / ZW, 1, pz), lerp(BH / ZH, 1, pz), 1);
+  zoom.visible = t > 9.0;
+  zoom.lookAt(camera.position);
+  wp.copy(zoom.position); wp.y += ZH / 2 + 0.1; tZoom.at(camera, wp, t > 10.0 && t < 15.1, 0, -6);
+
+  // RUL target line draws, dot at the window end
+  const dl = ease(11.2, 12.6, t);
+  for (let i = 0; i < NL; i++) { const k = (i / (NL - 1)) * dl; rpts[i].x = -BW / 2 + k * BW; rpts[i].y = yR(1 - k); rpts[i].z = 0.02; }
+  setRibbon(rulLine, rpts, 0.035);
+  rulLine.visible = t > 11.2;
+  const kE = E / NACQ;
+  dot.position.set(-BW / 2 + kE * BW, yR(1 - kE), 0.05); dot.visible = t > 12.6;
+  RL.localToWorld(wp.set(-BW / 2 - 0.08, yR(1), 0)); tOne.at(camera, wp, t > 11.4);
+  RL.localToWorld(wp.set(BW / 2 + 0.1, yR(0), 0)); tZero.at(camera, wp, t > 12.4, 20, 18);
+  RL.localToWorld(wp.set(dot.position.x, dot.position.y + 0.12, 0.05)); tTgt.at(camera, wp, t > 12.8, -40, -4);
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  caps(t);
+}
+run(renderAt);
+</script>
+</div>
+</body></html>

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="16">
+<!-- Slide "Model Diagnosis: Arsitektur WDCNN".
+     Sources (research/notebooks/Journal1_Fault Signature Maps.ipynb):
+       cell 21  WDCNN: Conv1d(1->16, k=64, s=16, pad 24) BN ReLU MaxPool2; then k=3 convs 16->32->64->64->64,
+                each BN ReLU MaxPool2; Flatten 64x4 -> Linear 100 -> ReLU -> Dropout 0.5 -> Linear 10
+       cell 22  "WDCNN parameters: 60,710"
+       cell 56  "Test accuracy: 0.9987"; cell 57 "1 error / 750 samples"
+     Lengths after each block (computed from the layers): 2048 -> conv1 128 -> pool 64 -> 32 -> 16 -> 8 -> 4. -->
+<link rel="stylesheet" href="lib/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+<style>.tag-sm{font-size:32px;color:#fff21a;background:#101522cc;padding:6px 10px 4px}.tag-cls{font-size:26px;color:#dfe6ee}.tag-win{color:#fff21a}</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, cyl, sphere, ribbon, setRibbon,
+         smooth, ease, lerp, clamp, sign, captions, tag, run } from "./lib/ps1.js";
+
+reseed(60710);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 10, far: 30, fov: 42 });
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.5); key.position.set(-3, 5, 6); scene.add(key);
+
+// ------------------------------------------------------------ room: dark floor grid, back wall
+const floorT = tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x30363f, 0.07); for (let i = 0; i < 32; i++) { px(g, i, 0, col(0x3d4550)); px(g, 0, i, col(0x3d4550)); } });
+floorT.repeat.set(16, 8);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), lam({ map: floorT })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.2; scene.add(floor);
+const wallT = tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x252c3a, 0.06); for (let x = 0; x < 32; x += 8) for (let y = 0; y < 32; y++) px(g, x, y, col(0x1e2431)); });
+wallT.repeat.set(12, 3);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 8), lam({ map: wallT })); wall.position.set(4, 2.5, -3.2); scene.add(wall);
+
+// ------------------------------------------------------------ the raw signal: 2.048 points on a rail
+const X0 = -6.2, X1 = -0.2, LEN = X1 - X0;              // world x of point 0 and point 2047
+const xAt = (i) => X0 + (i / 2047) * LEN;
+const IMP = 9.44 / 42.67;                                // impulse spacing as a fraction of the window
+function sigAt(u) {                                      // u in 0..1 across the window
+  let v = 0;
+  for (let k = 0; k < 6; k++) { const d = u - (0.06 + k * IMP); if (d >= 0) v += Math.exp(-d * 55) * Math.sin(d * 560); }
+  return v;
+}
+const noiseTab = Array.from({ length: 2048 }, () => rnd() * 2 - 1);
+const rail = box(scene, LEN + 0.3, 0.08, 0.5, lam({ map: flat(0x3a404a, 0.06) }), (X0 + X1) / 2, -0.62, 0);
+box(scene, LEN + 0.3, 1.2, 0.06, lam({ map: flat(0x121a16, 0.05) }), (X0 + X1) / 2, -0.02, -0.28);   // dark backing board
+const NP = 420;
+const sigPts = Array.from({ length: NP }, (_, i) => { const u = i / (NP - 1); return { x: X0 + u * LEN, y: 0.42 * sigAt(u) + 0.03 * noiseTab[(u * 2047) | 0], z: -0.22 }; });
+ribbon(scene, sigPts, 0.028, basic({ color: 0x7dffa8 }));
+const lbRaw = sign("RAW SIGNAL 1 X 2048", { s: 2, fg: 0x9fe8b8, bg: 0x121a16, height: 0.17 });
+lbRaw.position.set(X0 + 1.0, 0.47, -0.24); scene.add(lbRaw);
+
+// the first kernel: 64 points wide, moves 16 points at a time
+const KW = 64 / 2048 * LEN;
+const kern = box(scene, KW, 1.0, 0.16, basic({ color: 0xff9a2e, transparent: true, opacity: 0.45 }), 0, -0.02, -0.12);
+const kernEdge = box(scene, KW + 0.02, 0.03, 0.18, basic({ color: 0xffd34a }), 0, 0.5, -0.12);
+const STEPS = 128, K0 = 0.8, K1 = 4.2;                   // 128 output positions, swept between K0 and K1 s
+const kStep = (t) => clamp(Math.floor((t - K0) / (K1 - K0) * STEPS), 0, STEPS - 1);
+
+// feature map of conv 1: 16 filters x 128 positions, filled column by column
+const FM = tex(128, 16, (g) => px(g, 0, 0, col(0x0c1018), 128, 16));
+FM.wrapS = FM.wrapT = THREE.ClampToEdgeWrapping;
+const fmVal = [];
+for (let f = 0; f < 16; f++) {
+  const row = [];
+  for (let s = 0; s < 128; s++) {
+    let e = 0; for (let j = 0; j < 64; j += 4) e += Math.abs(sigAt((s * 16 + j) / 2048));
+    const gain = 0.35 + 0.65 * Math.abs(Math.sin(f * 1.7 + 0.4));
+    row.push(clamp(e / 6 * gain + 0.05 * rnd(), 0, 1));
+  }
+  fmVal.push(row);
+}
+const heat = (v) => { const c = [0x0c1018, 0x16325a, 0x1f5f8f, 0x2fa3a8, 0xf2c14e, 0xfff2a8]; const k = clamp(v, 0, 0.999) * (c.length - 1); return c[Math.floor(k + 0.5)]; };
+let drawn = -1;
+function drawFM(upto) {
+  if (upto === drawn) return;
+  const g = FM.userData.g;
+  for (let s = drawn + 1; s <= upto; s++) for (let f = 0; f < 16; f++) px(g, s, 15 - f, col(heat(fmVal[f][s])));
+  drawn = upto; FM.needsUpdate = true;
+}
+const fmPlane = new THREE.Mesh(new THREE.PlaneGeometry(LEN, 0.75), basic({ map: FM }));
+fmPlane.position.set((X0 + X1) / 2, 1.18, -0.24); scene.add(fmPlane);
+box(scene, LEN + 0.1, 0.85, 0.05, lam({ map: flat(0x2b2f36, 0.06) }), (X0 + X1) / 2, 1.18, -0.28);
+const lbFM = sign("CONV 1: 16 FILTER X 128 POSISI", { s: 2, fg: 0xffffff, bg: 0x2b2f36, height: 0.17 });
+lbFM.position.set((X0 + X1) / 2, 1.66, -0.25); scene.add(lbFM);
+
+// ------------------------------------------------------------ five convolution blocks, shrinking
+const BLK = [
+  { pos: 64, ch: 16, name: "BLOK 1", sub: "16 X 64" },
+  { pos: 32, ch: 32, name: "BLOK 2", sub: "32 X 32" },
+  { pos: 16, ch: 64, name: "BLOK 3", sub: "64 X 16" },
+  { pos: 8, ch: 64, name: "BLOK 4", sub: "64 X 8" },
+  { pos: 4, ch: 64, name: "BLOK 5", sub: "64 X 4" },
+];
+const blockT = (ch) => tex(16, 32, (g) => { for (let y = 0; y < 32; y++) { const b = (y % 4 === 0) ? 0x163a5c : 0x2a6fa3; for (let x = 0; x < 16; x++) px(g, x, y, col(b, 0.9 + rnd() * 0.16)); } });
+const blocks = [];
+let bx = 1.0;
+for (const b of BLK) {
+  const L = 1.5 * Math.sqrt(b.pos / 64), H = 0.45 + b.ch / 64 * 1.15;
+  const m = box(scene, L, H, 0.55, lam({ map: blockT(b.ch), color: 0xdfe9f5 }), bx + L / 2, -0.62 + H / 2 + 0.04, 0);
+  const lb = sign(b.name, { s: 2, fg: 0xffffff, bg: 0x101522, height: 0.2 }); lb.position.set(bx + L / 2, -0.62 + H + 0.2, 0.0); scene.add(lb);
+  const ls = tag(b.sub.replace(' X ', ' &times; '), 'tag tag-sm');
+  blocks.push({ m, x: bx + L / 2, L, H, lb, ls });
+  bx += L + 0.55;
+}
+// arrows between stages
+const mArrow = basic({ color: 0x6f7a8a });
+const arrowXs = [[X1 + 0.15, 0.9], ...blocks.slice(0, -1).map((b, i) => [b.x + b.L / 2 + 0.06, blocks[i + 1].x - blocks[i + 1].L / 2 - 0.06])];
+for (const [a, b] of arrowXs) { box(scene, b - a, 0.04, 0.04, mArrow, (a + b) / 2, -0.3, 0.1); }
+
+// FC 100 with dropout 0,5
+const FCX = bx + 0.6;
+const fc = [];
+for (let i = 0; i < 100; i++) {
+  const r = Math.floor(i / 10), c = i % 10;
+  const m = box(scene, 0.11, 0.11, 0.11, lam({ color: 0xe7ecf4 }), FCX + (c - 4.5) * 0.15, -0.5 + r * 0.15, 0.05);
+  fc.push({ m, drop: rnd() < 0.5 });
+}
+{ const a = blocks[4].x + blocks[4].L / 2 + 0.06, b = FCX - 0.85; box(scene, b - a, 0.04, 0.04, mArrow, (a + b) / 2, -0.3, 0.1); }
+const lbFC = sign("FC 100", { s: 2, fg: 0xffffff, bg: 0x101522, height: 0.2 }); lbFC.position.set(FCX, 1.12, 0.05); scene.add(lbFC);
+
+// softmax: ten class bars
+const SMX = FCX + 2.4;
+const CLS = ["N", "B7", "B14", "B21", "IR7", "IR14", "IR21", "OR7", "OR14", "OR21"];
+const P = [0.003, 0.002, 0.004, 0.003, 0.002, 0.005, 0.004, 0.006, 0.011, 0.96];   // illustrative output for one OR-21 segment
+const bars = [];
+for (let i = 0; i < 10; i++) {
+  const x = SMX + (i - 4.5) * 0.28;
+  const win = i === 9;
+  const m = box(scene, 0.2, 1, 0.2, lam({ color: win ? 0xffd34a : 0x5b88b5 }), x, -0.6, 0.05);
+  bars.push({ m, p: P[i], x, lb: tag(CLS[i], 'tag tag-cls' + (win ? ' tag-win' : '')) });
+}
+{ const a = FCX + 0.85, b = SMX - 1.5; box(scene, b - a, 0.04, 0.04, mArrow, (a + b) / 2, -0.3, 0.1); }
+const lbSM = sign("SOFTMAX 10 KELAS", { s: 2, fg: 0xffffff, bg: 0x101522, height: 0.2 }); lbSM.position.set(SMX, 1.15, 0.05); scene.add(lbSM);
+
+// a pulse that carries one segment through the network
+const pulse = sphere(scene, 0.09, basic({ color: 0xffd34a }), 0, 0, 0.35, 6);
+
+// ------------------------------------------------------------ DOM text
+const tKern = tag("kernel 64 titik, stride 16", "tag");
+const tParam = tag("60.710 parameter", "chip");
+const tDrop = tag("dropout 0,5", "tag tag-orange");
+const tAcc = tag("akurasi uji <b>99,87%</b> (749 dari 750)", "tag tag-big");
+const caps = captions([
+  { text: "kernel 64 titik menyapu raw signal", from: 0.4, to: 4.6 },
+  { text: "lima blok convolution memadatkan sinyal", from: 4.6, to: 9.0 },
+  { text: "FC 100 neuron, separuh dimatikan saat latih", from: 9.0, to: 12.0 },
+  { text: "softmax memilih satu dari sepuluh kondisi", from: 12.0, to: 16.1 },
+]);
+
+// ------------------------------------------------------------ camera
+const C = [
+  { t: 0.0, p: [-4.6, 0.75, 3.9], l: [-4.0, 0.5, -0.2] },
+  { t: 4.4, p: [-1.6, 0.85, 4.6], l: [-2.4, 0.55, -0.2] },
+  { t: 6.4, p: [2.6, 1.3, 5.2], l: [3.2, 0.1, 0] },
+  { t: 8.6, p: [5.1, 1.0, 4.8], l: [5.6, 0.05, 0] },
+  { t: 11.4, p: [FCX + 1.1, 0.6, 4.6], l: [FCX + 1.2, 0.0, 0] },
+  { t: 16.0, p: [SMX - 0.1, 0.5, 4.3], l: [SMX - 0.1, -0.05, 0] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const A = C[i], Bk = C[i + 1], k = smooth(A.t, Bk.t, t);
+  cp.set(...A.p).lerp(b3.set(...Bk.p), k); ct.set(...A.l).lerp(b3.set(...Bk.l), k);
+  camera.position.copy(cp); camera.position.y += 0.03 * Math.sin(t * 0.8); camera.lookAt(ct);
+}
+// pulse route: end of signal -> each block -> FC -> softmax
+const route = [[X1, 4.6], ...blocks.map((b, i) => [b.x, 5.2 + i * 0.75]), [FCX, 9.3], [SMX, 12.0]];
+function pulseAt(t) {
+  if (t < route[0][1] || t > route[route.length - 1][1] + 0.4) return null;
+  for (let i = 0; i < route.length - 1; i++) if (t <= route[i + 1][1]) return lerp(route[i][0], route[i + 1][0], smooth(route[i][1], route[i + 1][1], t));
+  return route[route.length - 1][0];
+}
+
+const wp = new THREE.Vector3();
+function renderAt(t) {
+  cam(t);
+  const s = kStep(t);
+  const on = t >= K0 && t <= K1 + 0.4;
+  kern.visible = kernEdge.visible = on;
+  const kx = xAt(s * 16 + 8);
+  kern.position.x = kx; kernEdge.position.x = kx;
+  drawFM(t >= K0 ? s : -1);
+
+  // blocks light up as the pulse reaches them
+  blocks.forEach((b, i) => { const hit = Math.exp(-Math.abs(t - (5.2 + i * 0.75)) * 4); b.m.material.emissive = b.m.material.emissive || new THREE.Color(); b.m.material.emissive.setRGB(0.22 * hit, 0.18 * hit, 0.04 * hit); });
+  const px_ = pulseAt(t); pulse.visible = px_ !== null; if (px_ !== null) pulse.position.set(px_, -0.3 + 0.05 * Math.sin(t * 9), 0.35);
+
+  // dropout: half of the FC neurons blink off while the segment trains through
+  const dropOn = t > 9.4 && t < 11.8;
+  fc.forEach((n, i) => { const off = dropOn && n.drop && Math.sin(t * 6 + i) > -0.6; n.m.material = off ? M_OFF : (t > 9.0 ? M_FC : M_FC0); });
+
+  // softmax bars rise
+  const g = ease(12.1, 13.6, t);
+  for (const b of bars) { const h = 0.04 + 1.6 * b.p * g; b.m.scale.y = h; b.m.position.y = -0.7 + h / 2; }
+
+  // tags
+  wp.set(kx, 0.62, -0.12); tKern.at(camera, wp, on, 0, -6);
+  wp.set(blocks[2].x, 1.25, 0); tParam.at(camera, wp, t > 6.6 && t < 9.2, 0, -10);
+  wp.set(FCX + 1.15, 0.35, 0.05); tDrop.at(camera, wp, dropOn, 0, 0);
+  wp.set(SMX - 0.25, 0.4, 0.05); tAcc.at(camera, wp, t > 13.4, 0, -6);
+  for (const b of bars) { wp.set(b.x, -0.78, 0.16); b.lb.at(camera, wp, t > 11.6, 0, 34); }
+  blocks.forEach((b, i) => { wp.set(b.x, -0.62 + b.H * 0.62, 0.3); b.ls.at(camera, wp, t > 4.8 + i * 0.3 && t < 11.2, 0, 0); }); tAcc.opacity(smooth(13.4, 14.0, t));
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  caps(t);
+}
+const M_FC0 = lam({ color: 0x8796ab }), M_FC = lam({ color: 0xe7ecf4, emissive: 0x2a2a10 }), M_OFF = lam({ color: 0x2b313b });
+run(renderAt);
+</script>
+</div>
+</body></html>

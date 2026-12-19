@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="15">
+<link rel="stylesheet" href="lib/mini.css">
+</head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<div id="title">Fault Signature Maps dari SHAP</div><div id="chip"></div><div id="cap"></div>
+<svg width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+<script src="vendor/gsap.min.js"></script>
+<script src="lib/mini.js"></script>
+<script>
+/* Sources: research/notebooks/Journal1_Fault Signature Maps.ipynb
+   cell 2: SHAP DeepExplainer, 50 test samples per class, one value per point (2.048 per sample)
+   cell 46: three map variants (signed, absolute, variance); cell 47: split-half stability 0,9400.
+   The signal, the SHAP bar heights and every heat value are illustrative. */
+(function () {
+const { tl, el, g, text, show, hide, captions, done, rnd, gsap } = M;
+const N = 64, X0 = 260, W = 1400, CW = W / N, SY = 300, AMP = 70, BASE = 600, STRIP = 574, SH = 26;
+// importance profile of a class: periodic peaks, period and phase depend on the class
+function prof(c, i, jitter) {
+  const per = 9 + c * 1.7, ph = c * 3.1;
+  const d = ((i + ph) % per) / per, v = Math.exp(-d * 5) + .35 * Math.exp(-Math.abs(d - .5) * 14);
+  return Math.min(1, Math.max(.05, v * (c === 0 ? .25 : 1) + (jitter ? (rnd() - .5) * jitter : 0)));
+}
+const C0 = 9;                                               // the class followed in beats 1-2
+// ---------- beat 1: one SHAP value per point ----------
+const A = g();
+let d = '';
+for (let k = 0; k <= 700; k++) {
+  const u = k / 700 * N; let v = .05 * Math.sin(u * 5.3) + .04 * Math.sin(u * 11.1 + 1);
+  const per = 9 + C0 * 1.7, dd = ((u + C0 * 3.1) % per);
+  v += Math.exp(-dd / 1.1) * Math.sin(dd * 4.2);
+  d += (k ? 'L' : 'M') + (X0 + u * CW).toFixed(1) + ',' + (SY - AMP * v).toFixed(1);
+}
+el('path', { d, class: 's thin' }, A); text(X0, SY - 110, 'raw signal satu sampel', '', A);
+const lab1 = text(X0, BASE + 50, 'SHAP DeepExplainer: 2.048 nilai per sampel', 'ink');
+show(lab1, 1.0);
+const bars = [];
+for (let i = 0; i < N; i++) {
+  const v = prof(C0, i, .12), H = 14 + v * 170;
+  const r = el('rect', { x: X0 + i * CW + 2, y: BASE, width: CW - 4, height: 0, class: 'f-ink', 'fill-opacity': 1 });
+  tl.to(r, { attr: { y: BASE - H, height: H }, duration: .5, ease: 'power2.out' }, .8 + i * .035);
+  bars.push([r, v]);
+}
+// ---------- beat 2: bars flatten into a strip; 50 samples stack and average ----------
+hide(A, 4.0, .4); hide(lab1, 4.0);
+bars.forEach(([r, v], i) => tl.to(r, { attr: { y: STRIP, height: SH, 'fill-opacity': .08 + .92 * v }, duration: .6, ease: 'power2.inOut' }, 4.1 + i * .006));
+const stack = g(); const rows = [];
+for (let k = 1; k <= 7; k++) {
+  const row = g(null, stack);
+  for (let i = 0; i < N; i++) el('rect', { x: X0 + i * CW + 2, y: STRIP, width: CW - 4, height: SH, class: 'f-ink', 'fill-opacity': .08 + .92 * prof(C0, i, .3) }, row);
+  gsap.set(row, { opacity: 0, x: 220, y: -k * 36 });
+  tl.to(row, { opacity: 1, x: 0, duration: .4, ease: 'power2.out' }, 4.9 + k * .13);
+  rows.push(row);
+}
+const lab2 = text(X0, STRIP - 7 * 36 - 22, '50 sampel uji per kelas', 'ink'); show(lab2, 5.0);
+const lab2b = text(X0, STRIP + 76, 'ditumpuk, lalu dirata-rata', ''); show(lab2b, 6.2);
+rows.forEach((row, k) => tl.to(row, { y: 0, opacity: 0, duration: .6, ease: 'power2.in' }, 6.5 + (6 - k) * .05));
+hide(lab2, 6.6); hide(lab2b, 7.4);
+// ---------- beat 3: the averaged row becomes one row of the map ----------
+const MX = 560, MW = 800, MY = 250, RP = 40, RH = 34, K = MW / W;
+const classes = ['Normal', 'Ball 7', 'Ball 14', 'Ball 21', 'IR 7', 'IR 14', 'IR 21', 'OR 7', 'OR 14', 'OR 21'];
+const avg = g(); bars.forEach(([r]) => avg.appendChild(r));
+tl.to(avg, { x: MX - X0, y: MY + C0 * RP - STRIP, scaleX: K, scaleY: RH / SH, svgOrigin: `${X0} ${STRIP}`, duration: .9, ease: 'power2.inOut' }, 7.5);
+function makeMap(jit) {
+  const m = g();
+  for (let c = 0; c < 10; c++) { const row = g(null, m); for (let i = 0; i < N; i++) el('rect', { x: MX + i * CW * K + 1, y: MY + c * RP, width: CW * K - 2, height: RH, class: 'f-ink', 'fill-opacity': .08 + .92 * prof(c, i, jit) }, row); }
+  return m;
+}
+const mapA = makeMap(.1), rowsA = [...mapA.children];
+rowsA.forEach((row, c) => { gsap.set(row, { opacity: 0, x: c === C0 ? 0 : -60 }); tl.to(row, { opacity: 1, x: 0, duration: c === C0 ? .01 : .4, ease: 'power2.out' }, c === C0 ? 8.45 : 8.5 + (9 - c) * .09); });
+tl.set(avg, { opacity: 0 }, 8.46);
+const cl = g(); classes.forEach((s, c) => text(MX - 24, MY + c * RP + 25, s, 'sm', cl, 'end')); show(cl, 8.6);
+const v1 = g(); text(MX, MY + 10 * RP + 50, 'satu baris per kelas', 'ink', v1);
+text(MX, MY + 10 * RP + 92, 'tiga varian: signed, ', '', v1); text(MX + 285, MY + 10 * RP + 92, 'absolute (utama)', 'gold', v1); text(MX + 528, MY + 10 * RP + 92, ', variance', '', v1);
+show(v1, 9.4);
+// ---------- beat 4: two halves of the data give nearly the same map ----------
+hide(cl, 11.4); hide(v1, 11.4);
+const mapB = makeMap(.22); gsap.set(mapB, { opacity: 0 });
+const S = .72, AX = 250, BX = 1094;
+tl.to(mapA, { scale: S, x: AX - MX, svgOrigin: `${MX} ${MY}`, duration: .8, ease: 'power2.inOut' }, 11.7);
+tl.set(mapB, { opacity: 1 }, 11.7);
+tl.to(mapB, { scale: S, x: BX - MX, svgOrigin: `${MX} ${MY}`, duration: .8, ease: 'power2.inOut' }, 11.7);
+const fin = g();
+text(AX + MW * S / 2, MY - 22, 'belahan A', 'ink', fin, 'middle'); text(BX + MW * S / 2, MY - 22, 'belahan B', 'ink', fin, 'middle');
+text(960, MY + 5 * RP * S + 24, '≈', 'big', fin, 'middle');
+text(700, 760, 'split-half stability', '', fin); text(990, 768, '0,940', 'big', fin);
+show(fin, 12.6);
+captions([
+  [0.3, 4.0, 'SHAP menilai setiap titik raw signal'],
+  [4.0, 7.5, 'Nilai SHAP satu kelas dirata-rata'],
+  [7.5, 11.5, 'Sepuluh baris membentuk fault signature map'],
+  [11.5, 15, 'Dua belahan data memberi peta yang hampir sama'],
+]);
+done();
+})();
+</script>
+</div></body></html>

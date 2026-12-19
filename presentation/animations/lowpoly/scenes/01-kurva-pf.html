@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="duration" content="14">
+<!-- Slide "Latar belakang": the P-F curve (booklet figure k_pf_curve).
+     Conceptual: no measured numbers on screen. P = the defect first becomes visible in vibration,
+     F = the component fails its function; the P-F interval is the time left to plan maintenance. -->
+<link rel="stylesheet" href="lib/style.css">
+<style>
+.tag-p{color:#ffb35c}
+.tag-f{color:#ff6b5a}
+.tag-band{color:#9fd3ff;font-size:40px}
+.tag-axis{color:#9fb0c8;font-size:28px}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1920" data-height="1080">
+<canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { THREE, setup, lam, basic, tex, flat, noise, px, col, rnd, reseed, box, cyl, sphere, ribbon, setRibbon,
+         smooth, clamp, sign, captions, tag, run } from "./lib/ps1.js";
+
+reseed(4101);
+const { renderer, scene, camera } = setup({ fog: 0x1a1f2b, near: 10, far: 30, fov: 42 });
+scene.add(new THREE.HemisphereLight(0xb9c6e0, 0x2a2018, 1.15));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.5); key.position.set(-4, 5, 5); scene.add(key);
+
+// ------------------------------------------------------------ plant floor
+const T = {
+  floor: tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x50555c, 0.07); for (let i = 0; i < 32; i++) { px(g, i, 0, col(0x3e4249)); px(g, 0, i, col(0x3e4249)); } }),
+  wall: tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0x2c3444, 0.07); for (let x = 0; x < 32; x += 8) for (let y = 0; y < 32; y++) px(g, x, y, col(0x222938)); }),
+  motor: tex(16, 16, (g) => { noise(g, 0, 0, 16, 16, 0x3f6d8f, 0.06); for (let y = 2; y < 16; y += 3) px(g, 0, y, col(0x284a63), 16, 1); }),
+  drum: tex(32, 16, (g) => { noise(g, 0, 0, 32, 16, 0xb08a4a, 0.07); for (let x = 0; x < 32; x += 4) px(g, x, 0, col(0x7d5f2f), 1, 16); px(g, 0, 7, col(0x6b4f24), 32, 2); }),
+  steel: flat(0x9aa3ad, 0.05),
+  dark: flat(0x2b2f36, 0.08),
+  stripe: tex(16, 16, (g) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(g, x, y, col(((x + y) >> 2) & 1 ? 0x1b1b1b : 0xe2b11c)); }),
+};
+T.floor.repeat.set(10, 6); T.wall.repeat.set(9, 3); T.stripe.repeat.set(12, 1);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 14), lam({ map: T.floor })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.8; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(26, 9), lam({ map: T.wall })); wall.position.set(0, 2.4, -4.6); scene.add(wall);
+const strip = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 0.18), lam({ map: T.stripe })); strip.rotation.x = -Math.PI / 2; strip.position.set(-1.2, -1.79, 1.25); scene.add(strip);
+
+// ------------------------------------------------------------ the machine: motor -> coupling -> bearing housing -> mill drum
+const M = new THREE.Group(); M.position.set(-1.4, 0, 0); scene.add(M);
+const base = box(M, 6.2, 0.35, 1.7, lam({ map: T.dark }), 0, -1.62, 0);
+const motor = new THREE.Group(); M.add(motor); motor.position.set(-2.3, -0.85, 0);
+const mBody = cyl(motor, 0.55, 0.55, 1.3, 10, lam({ map: T.motor })); mBody.rotation.z = Math.PI / 2;
+box(motor, 1.1, 0.25, 0.9, lam({ map: T.motor }), 0, -0.58, 0);
+for (let k = -2; k <= 2; k++) box(motor, 1.2, 0.04, 0.05, lam({ color: 0x284a63 }), 0, 0.2 * k, 0.55);
+const shaft = new THREE.Group(); M.add(shaft); shaft.position.set(-0.6, -0.85, 0);
+const sh = cyl(shaft, 0.12, 0.12, 2.6, 8, lam({ map: T.steel })); sh.rotation.z = Math.PI / 2;
+const keyMark = box(shaft, 0.3, 0.06, 0.26, lam({ color: 0xe0a33a }), -0.6, 0.12, 0);
+const coup = cyl(M, 0.26, 0.26, 0.3, 8, lam({ color: 0x6c727c })); coup.rotation.z = Math.PI / 2; coup.position.set(-1.45, -0.85, 0);
+// bearing housing: the part we watch
+const H = new THREE.Group(); M.add(H); H.position.set(-0.55, -0.85, 0);
+box(H, 0.55, 0.8, 0.9, lam({ map: T.motor, color: 0x9ec3e0 }), 0, -0.25, 0);
+const hcap = cyl(H, 0.42, 0.42, 0.56, 10, lam({ map: T.motor, color: 0x9ec3e0 })); hcap.rotation.z = Math.PI / 2;
+const sensor = box(H, 0.16, 0.22, 0.16, lam({ color: 0xe8e8e8 }), 0, 0.5, 0.0);
+const sensorCable = box(H, 0.04, 0.04, 1.0, lam({ color: 0x151515 }), 0, 0.62, -0.5);
+// ball mill drum
+const drum = new THREE.Group(); M.add(drum); drum.position.set(1.4, -0.4, 0);
+const dBody = cyl(drum, 0.95, 0.95, 2.0, 12, lam({ map: T.drum })); dBody.rotation.z = Math.PI / 2;
+const ring1 = cyl(drum, 1.05, 1.05, 0.14, 12, lam({ color: 0x5b4426 })); ring1.rotation.z = Math.PI / 2; ring1.position.x = -0.7;
+const ring2 = cyl(drum, 1.05, 1.05, 0.14, 12, lam({ color: 0x5b4426 })); ring2.rotation.z = Math.PI / 2; ring2.position.x = 0.7;
+box(M, 0.4, 0.95, 0.9, lam({ map: T.dark }), 0.6, -1.0, 0);
+box(M, 0.4, 0.95, 0.9, lam({ map: T.dark }), 2.2, -1.0, 0);
+
+// vibration rings around the housing: they grow after P
+const waves = [0, 1, 2].map(() => {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.022, 4, 20), basic({ color: 0xff9a2e, transparent: true }));
+  m.position.set(-0.55, -0.85, 0.05); M.add(m); return m;
+});
+
+// ------------------------------------------------------------ the P-F chart on the wall
+const S = new THREE.Group(); S.position.set(0.9, 2.15, -3.0); scene.add(S);
+const SW = 5.6, SH = 2.4;
+box(S, SW + 0.24, SH + 0.24, 0.2, lam({ map: T.dark, color: 0x6c727c }), 0, 0, -0.12);
+const scrTex = tex(112, 48, (g) => {
+  px(g, 0, 0, col(0x0e1626), 112, 48);
+  for (let x = 8; x < 112; x += 13) for (let y = 0; y < 48; y++) if (y % 2 === 0) px(g, x, y, col(0x1c2a44));
+  for (let y = 4; y < 48; y += 11) for (let x = 0; x < 112; x++) if (x % 2 === 0) px(g, x, y, col(0x1c2a44));
+});
+scrTex.wrapS = scrTex.wrapT = THREE.ClampToEdgeWrapping;
+S.add(new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), basic({ map: scrTex })));
+// axes
+const X0 = -SW / 2 + 0.35, X1 = SW / 2 - 0.25, Y0 = -SH / 2 + 0.3, Y1 = SH / 2 - 0.25;
+box(S, X1 - X0, 0.03, 0.01, basic({ color: 0x9fb0c8 }), (X0 + X1) / 2, Y0, 0.02);
+box(S, 0.03, Y1 - Y0, 0.01, basic({ color: 0x9fb0c8 }), X0, (Y0 + Y1) / 2, 0.02);
+
+// condition curve: flat, then bends down from P to F (shape as in k_pf_curve)
+const UP = 0.38, UF = 0.9;                         // P and F along the time axis (0..1)
+const cond = (u) => u <= UP ? 1 : clamp(1 - Math.pow((u - UP) / (UF - UP + 0.02), 2.1) * 0.98, 0, 1);
+const xu = (u) => X0 + 0.05 + u * (X1 - X0 - 0.1);
+const yc = (c) => Y0 + 0.08 + c * (Y1 - Y0 - 0.32);
+const NP = 160;
+const pts = Array.from({ length: NP }, () => ({ x: 0, y: 0, z: 0.03 }));
+const curve = ribbon(S, pts, 0.05, basic({ color: 0x7dc4ff }));
+// P-F band
+const band = box(S, 1, Y1 - Y0 - 0.05, 0.01, basic({ color: 0x2b4d7a, transparent: true, opacity: 0.55 }), 0, (Y0 + Y1) / 2, 0.015);
+const bandBar = box(S, 1, 0.035, 0.01, basic({ color: 0x9fd3ff }), 0, Y1 - 0.08, 0.035);
+const bandL = box(S, 0.035, 0.16, 0.01, basic({ color: 0x9fd3ff }), 0, Y1 - 0.08, 0.035);
+const bandR = box(S, 0.035, 0.16, 0.01, basic({ color: 0x9fd3ff }), 0, Y1 - 0.08, 0.035);
+const dotP = sphere(S, 0.1, basic({ color: 0xffb35c }), xu(UP), yc(cond(UP)), 0.05, 8);
+const dotF = sphere(S, 0.1, basic({ color: 0xff6b5a }), xu(UF), yc(cond(UF)), 0.05, 8);
+
+// ------------------------------------------------------------ text
+const tP = tag("P: cacat mulai terlihat pada vibrasi", "tag tag-p");
+const tF = tag("F: komponen gagal berfungsi", "tag tag-f");
+const tBand = tag("selang P-F", "tag tag-band");
+const tBear = tag("bearing", "chip");
+const tY = tag("kondisi", "tag tag-axis");
+const tX = tag("waktu operasi", "tag tag-axis");
+const caps = captions([
+  { text: "mesin berjalan, bearing masih sehat", from: 0.3, to: 3.8 },
+  { text: "di titik P, kerusakan mulai terbaca vibrasi", from: 3.8, to: 7.4 },
+  { text: "dibiarkan, kondisi jatuh sampai titik F", from: 7.4, to: 10.6 },
+  { text: "selang P-F adalah waktu merencanakan perawatan", from: 10.6, to: 14.1 },
+]);
+
+// ------------------------------------------------------------ time
+const TP = 4.2, TF = 9.0;                               // when the drawing head reaches P and F
+const uAt = (t) => t < TP ? (t / TP) * UP : t < TF ? UP + (t - TP) / (TF - TP) * (UF - UP) : UF + Math.min(0.08, (t - TF) * 0.04);
+const C = [
+  { t: 0.0, p: [-1.8, 0.1, 5.3], l: [-1.5, -1.05, 0] },
+  { t: 3.2, p: [-0.9, 0.45, 8.6], l: [-0.3, -0.35, -1] },
+  { t: 7.6, p: [-0.4, 0.6, 9.0], l: [0.0, -0.3, -1.2] },
+  { t: 10.0, p: [0.9, 1.95, 3.4], l: [0.9, 1.95, -3.0] },
+  { t: 14.0, p: [0.9, 1.95, 3.0], l: [0.9, 1.95, -3.0] },
+];
+const cp = new THREE.Vector3(), ct = new THREE.Vector3(), a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
+function cam(t) {
+  let i = 0; while (i < C.length - 2 && t > C[i + 1].t) i++;
+  const A = C[i], Bk = C[i + 1], k = smooth(A.t, Bk.t, t);
+  cp.set(...A.p).lerp(b3.set(...Bk.p), k); ct.set(...A.l).lerp(a3.set(...Bk.l), k);
+  camera.position.copy(cp); camera.position.y += 0.03 * Math.sin(t * 0.8); camera.lookAt(ct); camera.updateMatrixWorld();
+}
+const wp = new THREE.Vector3();
+function renderAt(t) {
+  cam(t);
+  const u = uAt(t);
+  // severity: 0 before P, rises to 1 at F
+  const sev = clamp((u - UP) / (UF - UP), 0, 1);
+  const spin = t * 5.5 * (1 - 0.15 * sev);
+  shaft.rotation.x = spin; drum.rotation.x = spin * 0.22; motor.rotation.x = 0;
+  // the housing shakes more and more
+  const amp = 0.004 + 0.05 * sev * sev;
+  H.position.y = -0.85 + amp * Math.sin(t * 61); H.position.z = amp * 0.6 * Math.sin(t * 47 + 1);
+  waves.forEach((w, j) => {
+    const ph = ((t * 1.4 + j / 3) % 1);
+    w.scale.setScalar(0.9 + ph * (0.6 + 1.0 * sev));
+    w.material.opacity = sev > 0.01 ? (1 - ph) * clamp(sev * 3, 0, 1) * (1 - smooth(8.5, 9.5, t)) : 0;
+    w.material.color.setHex(sev > 0.7 ? 0xff6b5a : 0xff9a2e);
+  });
+
+  // draw the curve up to u
+  for (let i = 0; i < NP; i++) {
+    const uu = Math.min(u, (i / (NP - 1)) * UF * 1.08);
+    const c = cond(Math.min(uu, 0.98));
+    pts[i].x = xu(uu); pts[i].y = yc(c); pts[i].z = 0.03;
+  }
+  setRibbon(curve, pts, 0.05);
+
+  dotP.visible = u >= UP; dotP.scale.setScalar(1 + 0.4 * Math.exp(-(t - TP) * 4) * (t > TP));
+  dotF.visible = u >= UF;
+  S.localToWorld(wp.set(xu(UP), yc(1) + 0.18, 0.05)); tP.at(camera, wp, t > TP && t < 10.6, 0, -6); tP.opacity(smooth(TP, TP + 0.4, t));
+  S.localToWorld(wp.set(xu(UF) - 1.9, yc(0) + 0.05, 0.05)); tF.at(camera, wp, t > TF, 0, 0); tF.opacity(smooth(TF, TF + 0.4, t));
+
+  S.localToWorld(wp.set(X0 + 0.35, Y1 + 0.02, 0.05)); tY.at(camera, wp, t > 10.6, 0, -4); tY.opacity(smooth(10.6, 11.0, t));
+  S.localToWorld(wp.set(X1 - 0.55, Y0 - 0.06, 0.05)); tX.at(camera, wp, t > 9.8, 0, 38); tX.opacity(smooth(9.8, 10.3, t));
+  H.localToWorld(wp.set(0, 0.75, 0)); tBear.at(camera, wp, t > 0.4 && t < 8.6, 0, 0); tBear.opacity(smooth(0.4, 0.8, t) * (1 - smooth(8.0, 8.6, t)));
+  const bOn = smooth(10.4, 11.2, t);
+  band.visible = bandBar.visible = bandL.visible = bandR.visible = t > 10.4;
+  const xa = xu(UP), xb = xu(UF), w = (xb - xa) * bOn;
+  band.scale.x = Math.max(0.001, w); band.position.x = xa + w / 2;
+  bandBar.scale.x = Math.max(0.001, w); bandBar.position.x = xa + w / 2;
+  bandL.position.x = xa; bandR.position.x = xa + w;
+  S.localToWorld(wp.set((xa + xb) / 2, Y1 + 0.05, 0.05)); tBand.at(camera, wp, t > 11.0, 0, -18); tBand.opacity(smooth(11.0, 11.5, t));
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  caps(t);
+}
+run(renderAt);
+</script>
+</div>
+</body></html>

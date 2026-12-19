@@ -1,0 +1,18 @@
+@font-face{font-family:'Inter';font-weight:700;src:url(../fonts/inter-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Pixel';font-weight:700;src:url(../fonts/PixelifySans-700-normal.woff2) format('woff2')}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#1a1f2b}
+#root{position:relative;width:1920px;height:1080px;overflow:hidden;background:#1a1f2b;font-family:'Inter',sans-serif}
+#c{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+/* caption: small yellow, thin black outline, about two thirds down (the /low-poly look) */
+.cap{position:absolute;left:0;width:1920px;top:846px;text-align:center;font:700 54px/1.1 'Inter';color:#fff21a;letter-spacing:.04em;
+  visibility:hidden;white-space:nowrap;
+  text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 -3px 0 #000,0 3px 0 #000,-3px 0 0 #000,3px 0 0 #000,0 5px 0 #000}
+/* labels that follow 3D points */
+.tag,.chip{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;visibility:hidden;font:700 38px/1 'Inter';color:#fff21a;
+  text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 4px 0 #000}
+.tag b{color:#fff;font-weight:700}
+.tag-big{font-size:44px;color:#fff}
+.tag-big b{color:#fff21a}
+.tag-orange{color:#ffb35c}
+.chip{font-size:30px;color:#101522;background:#fff21a;padding:8px 14px 6px;text-shadow:none;box-shadow:0 4px 0 #000}
